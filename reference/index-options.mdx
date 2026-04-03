@@ -1,0 +1,164 @@
+---
+title: Index Options
+description: Reference for all pgvector index creation options and GUC parameters for HNSW and IVFFlat indexes.
+---
+
+pgvector supports two index types: **HNSW** and **IVFFlat**. Each has parameters you can set at index creation time (via `WITH`) and query-time GUC parameters you can set with `SET` or `SET LOCAL`.
+
+## HNSW
+
+An HNSW index builds a multilayer graph. It offers better query performance than IVFFlat (in terms of speed-recall tradeoff), but has slower build times and higher memory usage. An HNSW index can be created on an empty table since there is no training step.
+
+### Index creation options
+
+Specified in the `WITH` clause of `CREATE INDEX`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `m` | `16` | Max number of connections per layer |
+| `ef_construction` | `64` | Size of the dynamic candidate list during index construction |
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops) WITH (m = 16, ef_construction = 64);
+```
+
+### GUC parameters
+
+Set at session or transaction level with `SET` or `SET LOCAL`.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `hnsw.ef_search` | `40` | Size of the dynamic candidate list during search |
+| `hnsw.iterative_scan` | `off` | Enable iterative index scans: `off`, `strict_order`, `relaxed_order` |
+| `hnsw.max_scan_tuples` | `20000` | Max tuples to visit per iterative scan step |
+| `hnsw.scan_mem_multiplier` | `1` | Max memory to use during iterative scan, as a multiple of `work_mem` |
+
+```sql
+-- Set ef_search for the current session
+SET hnsw.ef_search = 100;
+
+-- Set ef_search for a single query only
+BEGIN;
+SET LOCAL hnsw.ef_search = 100;
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
+
+#### Iterative scan
+
+Added in **0.8.0**. Enables the index to automatically scan more of the graph until enough results are found after filtering.
+
+```sql
+-- Strict: results are returned in exact distance order
+SET hnsw.iterative_scan = strict_order;
+
+-- Relaxed: results may be slightly out of order, but recall is better
+SET hnsw.iterative_scan = relaxed_order;
+```
+
+```sql
+-- Limit how many tuples are visited (approximate; does not affect the initial scan)
+SET hnsw.max_scan_tuples = 20000;
+
+-- Allow more memory during iterative scan
+SET hnsw.scan_mem_multiplier = 2;
+```
+
+<Note>
+If increasing `hnsw.max_scan_tuples` does not improve recall, try increasing `hnsw.scan_mem_multiplier` instead.
+</Note>
+
+---
+
+## IVFFlat
+
+An IVFFlat index divides vectors into inverted lists and searches the subset of lists closest to the query vector. It has faster build times and lower memory usage than HNSW, but lower query performance for equivalent recall.
+
+<Warning>
+Create an IVFFlat index **after** loading initial data. The index requires a k-means training step, and creating it on an empty or sparse table will result in poor recall.
+</Warning>
+
+### Index creation options
+
+Specified in the `WITH` clause of `CREATE INDEX`.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `lists` | `100` | Number of inverted lists (clusters) |
+
+```sql
+CREATE INDEX ON items USING ivfflat (embedding vector_l2_ops) WITH (lists = 100);
+```
+
+### GUC parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `ivfflat.probes` | `1` | Number of lists to search during a query |
+| `ivfflat.iterative_scan` | `off` | Enable iterative index scans: `off`, `relaxed_order` |
+| `ivfflat.max_probes` | — | Max probes during an iterative scan |
+
+```sql
+-- Search more lists for better recall
+SET ivfflat.probes = 10;
+
+-- Set probes for a single query
+BEGIN;
+SET LOCAL ivfflat.probes = 10;
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
+
+#### Iterative scan
+
+Added in **0.8.0**. IVFFlat supports `relaxed_order` only (not `strict_order`).
+
+```sql
+SET ivfflat.iterative_scan = relaxed_order;
+
+-- Limit max probes during iterative scan
+SET ivfflat.max_probes = 100;
+```
+
+<Note>
+If `ivfflat.max_probes` is set lower than `ivfflat.probes`, `ivfflat.probes` takes precedence.
+</Note>
+
+---
+
+## Tuning guidelines
+
+### HNSW
+
+- **`m`**: Higher values yield better recall and support more connections per node, but increase memory usage and slow inserts. The default of `16` is appropriate for most workloads.
+- **`ef_construction`**: Higher values improve recall at build time, at the cost of slower index construction. Only raise this if you observe low recall; the default of `64` is sufficient in most cases.
+- **`ef_search`**: Increase when recall is too low. Each doubling of `ef_search` roughly halves query speed. Start at the default of `40` and increase until you hit your recall target.
+
+### IVFFlat
+
+- **`lists`**: Use `rows / 1000` for up to 1M rows; use `sqrt(rows)` for over 1M rows. More lists improve scan speed but require more probes to maintain recall.
+- **`probes`**: A good starting point is `sqrt(lists)`. Setting `probes` equal to `lists` gives exact nearest-neighbor search (the index will not be used by the planner at that point).
+
+### Index build time
+
+Both index types build faster with more `maintenance_work_mem` and parallel workers:
+
+```sql
+-- Allow more memory for index builds
+SET maintenance_work_mem = '8GB';
+
+-- Use more parallel workers (default is 2; value is workers plus the leader)
+SET max_parallel_maintenance_workers = 7;
+```
+
+<Warning>
+Do not set `maintenance_work_mem` so high that it exhausts server memory. In Docker, ensure `--shm-size` is at least as large as `maintenance_work_mem` when building HNSW indexes in parallel.
+</Warning>
+
+### Creating indexes without blocking writes
+
+In production, use `CONCURRENTLY` to avoid locking the table during index creation:
+
+```sql
+CREATE INDEX CONCURRENTLY ON items USING hnsw (embedding vector_l2_ops);
+```

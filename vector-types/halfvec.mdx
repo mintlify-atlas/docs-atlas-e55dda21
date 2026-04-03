@@ -1,0 +1,108 @@
+---
+title: 'halfvec'
+description: 'Half-precision floating-point vectors for reduced storage with maintained accuracy. Added in pgvector 0.7.0.'
+---
+
+The `halfvec` type stores half-precision floating-point vectors. Compared to `vector`, each element occupies 2 bytes instead of 4, halving storage and index size while often retaining sufficient accuracy for similarity search workloads.
+
+<Info>
+`halfvec` was added in pgvector **0.7.0**.
+</Info>
+
+## Storage and limits
+
+| Property | Value |
+|---|---|
+| Storage | `2 * dimensions + 8` bytes |
+| Element type | Half-precision float (16-bit IEEE 754) |
+| Max dimensions | 16,000 |
+| Allowed values | All elements must be finite |
+
+<Warning>
+Elements must be finite. `NaN`, `Infinity`, and `-Infinity` are not allowed.
+</Warning>
+
+## Creating a table
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding halfvec(3));
+```
+
+## Querying
+
+Get nearest neighbors by L2 distance:
+
+```sql
+SELECT * FROM items ORDER BY embedding <-> '[1,2,3]' LIMIT 5;
+```
+
+## Indexing
+
+Create an HNSW index on a `halfvec` column:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding halfvec_l2_ops);
+```
+
+### Indexing regular vectors at half precision
+
+You can index a full-precision `vector` column at half precision to produce a smaller index without changing your stored data:
+
+```sql
+CREATE INDEX ON items USING hnsw ((embedding::halfvec(3)) halfvec_l2_ops);
+```
+
+Query using the same cast so the index is used:
+
+```sql
+SELECT * FROM items ORDER BY embedding::halfvec(3) <-> '[1,2,3]' LIMIT 5;
+```
+
+<Tip>
+This technique lets you keep full-precision vectors on disk while paying only half the index memory cost. Recall is typically comparable to full-precision indexing for most embedding models.
+</Tip>
+
+### Index dimension limits
+
+| Index type | Max dimensions |
+|---|---|
+| HNSW | 4,000 |
+| IVFFlat | 4,000 |
+
+<Note>
+`halfvec` supports up to 4,000 dimensions in an index, twice the limit of `vector` (2,000). For dimensions above 4,000, consider [binary quantization](/vector-types/binary).
+</Note>
+
+## Operators
+
+| Operator | Description | Added |
+|---|---|---|
+| `+` | Element-wise addition | 0.7.0 |
+| `-` | Element-wise subtraction | 0.7.0 |
+| `*` | Element-wise multiplication | 0.7.0 |
+| `\|\|` | Concatenate | 0.7.0 |
+| `<->` | L2 (Euclidean) distance | 0.7.0 |
+| `<#>` | Negative inner product | 0.7.0 |
+| `<=>` | Cosine distance | 0.7.0 |
+| `<+>` | L1 (taxicab) distance | 0.7.0 |
+
+## Functions
+
+| Function | Returns | Description | Added |
+|---|---|---|---|
+| `binary_quantize(halfvec)` | `bit` | Binary quantize | 0.7.0 |
+| `cosine_distance(halfvec, halfvec)` | `double precision` | Cosine distance | 0.7.0 |
+| `inner_product(halfvec, halfvec)` | `double precision` | Inner product | 0.7.0 |
+| `l1_distance(halfvec, halfvec)` | `double precision` | L1 (taxicab) distance | 0.7.0 |
+| `l2_distance(halfvec, halfvec)` | `double precision` | L2 (Euclidean) distance | 0.7.0 |
+| `l2_norm(halfvec)` | `double precision` | Euclidean norm | 0.7.0 |
+| `l2_normalize(halfvec)` | `halfvec` | Normalize with Euclidean norm | 0.7.0 |
+| `subvector(halfvec, integer, integer)` | `halfvec` | Extract a subvector | 0.7.0 |
+| `vector_dims(halfvec)` | `integer` | Number of dimensions | 0.7.0 |
+
+## Aggregate functions
+
+| Function | Returns | Description | Added |
+|---|---|---|---|
+| `avg(halfvec)` | `halfvec` | Average | 0.7.0 |
+| `sum(halfvec)` | `halfvec` | Sum | 0.7.0 |

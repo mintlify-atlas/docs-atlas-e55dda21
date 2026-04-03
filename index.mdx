@@ -1,97 +1,77 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "pgvector — Vector Similarity Search for Postgres"
+description: "Open-source vector similarity search for PostgreSQL. Store, index, and query vectors alongside your existing data."
 ---
 
-## Setting up
+pgvector brings vector similarity search natively to PostgreSQL. Store embeddings with the rest of your data and query them using familiar SQL — with ACID compliance, replication, and all the features you already rely on in Postgres.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install pgvector on Linux, Mac, Windows, or via Docker, Homebrew, APT, and more.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create your first vector table and run nearest neighbor queries in minutes.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Indexing" icon="bolt" href="/indexing/overview">
+    Use HNSW or IVFFlat indexes for fast approximate nearest neighbor search.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="SQL Reference" icon="code" href="/reference/operators">
+    Distance operators, vector functions, and aggregate functions reference.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What pgvector supports
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="Vector types" icon="layer-group" href="/vector-types/vector">
+    `vector`, `halfvec`, `bit`, and `sparsevec` — choose the right precision and density for your workload.
+  </Card>
+  <Card title="Distance functions" icon="ruler" href="/querying/distance-functions">
+    L2, inner product, cosine, L1, Hamming, and Jaccard distance — all as native SQL operators.
+  </Card>
+  <Card title="Approximate search" icon="magnifying-glass" href="/indexing/hnsw">
+    HNSW and IVFFlat indexes for high-recall, high-throughput approximate nearest neighbor search.
+  </Card>
+  <Card title="Hybrid search" icon="merge" href="/querying/hybrid-search">
+    Combine vector similarity with Postgres full-text search for best-of-both-worlds retrieval.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Get started in 3 steps
 
-## Need inspiration?
+<Steps>
+  <Step title="Install the extension">
+    Install pgvector using your preferred method — from source, Docker, or a package manager.
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    ```bash
+    # From source (Linux/Mac)
+    git clone --branch v0.8.2 https://github.com/pgvector/pgvector.git
+    cd pgvector
+    make && make install
+    ```
+  </Step>
+  <Step title="Enable it in your database">
+    Run this once in each database where you want to use vector search.
+
+    ```sql
+    CREATE EXTENSION vector;
+    ```
+  </Step>
+  <Step title="Store and search vectors">
+    Create a table with a vector column and start querying.
+
+    ```sql
+    CREATE TABLE items (id bigserial PRIMARY KEY, embedding vector(1536));
+    INSERT INTO items (embedding) VALUES ('[0.1, 0.2, 0.3]');
+    SELECT * FROM items ORDER BY embedding <-> '[0.1, 0.2, 0.3]' LIMIT 5;
+    ```
+  </Step>
+</Steps>
+
+## Language support
+
+pgvector works with any language that has a Postgres client. Official client libraries are available for Python, JavaScript/TypeScript, Go, Ruby, Java, Rust, and [many more](/clients/overview).
+
+<Note>
+  pgvector supports Postgres 13 and later. The current release is **v0.8.2**.
+</Note>

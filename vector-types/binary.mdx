@@ -1,0 +1,121 @@
+---
+title: 'bit (binary vectors)'
+description: 'Binary vectors using the Postgres bit type for compact storage and fast Hamming and Jaccard distance search.'
+---
+
+pgvector extends the standard Postgres `bit` type with Hamming and Jaccard distance operators, enabling compact binary vector storage and approximate nearest neighbor search at very high dimensions.
+
+## Storage and limits
+
+| Property | Value |
+|---|---|
+| Storage | `dimensions / 8 + 8` bytes |
+| Element type | Single bit (0 or 1) |
+| Max dimensions for indexing | 64,000 |
+| Supported distances | Hamming (`<~>`), Jaccard (`<%>`) |
+
+## Creating a table
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding bit(3));
+```
+
+## Inserting binary vectors
+
+Binary vectors are written as strings of `0` and `1` characters:
+
+```sql
+INSERT INTO items (embedding) VALUES ('000'), ('111');
+```
+
+## Querying
+
+Get nearest neighbors by Hamming distance:
+
+```sql
+SELECT * FROM items ORDER BY embedding <~> '101' LIMIT 5;
+```
+
+Get nearest neighbors by Jaccard distance:
+
+```sql
+SELECT * FROM items ORDER BY embedding <%> '101' LIMIT 5;
+```
+
+## Indexing
+
+Create an HNSW index for Hamming distance:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding bit_hamming_ops);
+```
+
+Create an HNSW index for Jaccard distance:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding bit_jaccard_ops);
+```
+
+Create an IVFFlat index for Hamming distance:
+
+```sql
+CREATE INDEX ON items USING ivfflat (embedding bit_hamming_ops) WITH (lists = 100);
+```
+
+## Binary quantization
+
+Binary quantization converts full-precision vectors into binary vectors by mapping positive values to `1` and non-positive values to `0`. This dramatically reduces storage and enables high-dimensional indexing.
+
+Use expression indexing to apply binary quantization on a `vector` column without storing binary vectors separately:
+
+```sql
+CREATE INDEX ON items USING hnsw ((binary_quantize(embedding)::bit(3)) bit_hamming_ops);
+```
+
+Query using the same expression so the index is used:
+
+```sql
+SELECT * FROM items
+ORDER BY binary_quantize(embedding)::bit(3) <~> binary_quantize('[1,-2,3]')
+LIMIT 5;
+```
+
+### Re-ranking for better recall
+
+Binary quantization is lossy. Re-rank candidates by their original full-precision vectors to recover recall:
+
+```sql
+SELECT * FROM (
+    SELECT * FROM items
+    ORDER BY binary_quantize(embedding)::bit(3) <~> binary_quantize('[1,-2,3]')
+    LIMIT 20
+) ORDER BY embedding <=> '[1,-2,3]' LIMIT 5;
+```
+
+<Tip>
+Fetch more candidates than you need from the binary index (e.g., `LIMIT 20`), then re-rank with a more precise distance function. Adjust the inner limit to balance recall and performance.
+</Tip>
+
+## Use cases
+
+- **Image hashing** — perceptual hashes (pHash, dHash) are naturally binary; Hamming distance measures visual similarity.
+- **Binary embeddings** — models trained to produce binary representations for fast retrieval.
+- **High-dimensional indexing** — use binary quantization on models with thousands of dimensions that exceed the `vector` or `halfvec` HNSW index limits.
+
+## Operators
+
+| Operator | Description | Added |
+|---|---|---|
+| `<~>` | Hamming distance | 0.7.0 |
+| `<%>` | Jaccard distance | 0.7.0 |
+
+## Functions
+
+| Function | Returns | Description | Added |
+|---|---|---|---|
+| `hamming_distance(bit, bit)` | `double precision` | Hamming distance | 0.7.0 |
+| `jaccard_distance(bit, bit)` | `double precision` | Jaccard distance | 0.7.0 |
+
+<Note>
+The `bit` type is a standard Postgres type. See the [Postgres bit string documentation](https://www.postgresql.org/docs/current/datatype-bit.html) for full type details, casting rules, and bitwise operators.
+</Note>

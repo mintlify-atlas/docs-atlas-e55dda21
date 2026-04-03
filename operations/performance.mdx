@@ -1,0 +1,152 @@
+---
+title: 'Performance'
+description: 'Tune Postgres settings, optimize bulk loading, speed up index builds, and get the most out of pgvector queries.'
+---
+
+## Tuning Postgres settings
+
+Use [PgTune](https://pgtune.leopard.in.ua/) to generate initial values for your Postgres server parameters based on your hardware profile.
+
+A key setting is `shared_buffers`, which should typically be set to 25% of the server's total memory.
+
+Find your config file:
+
+```sql
+SHOW config_file;
+```
+
+Check individual settings:
+
+```sql
+SHOW shared_buffers;
+```
+
+<Note>
+Restart Postgres after making changes to `postgresql.conf` for them to take effect.
+</Note>
+
+## Bulk loading
+
+Use `COPY` for bulk inserts — it is significantly faster than issuing individual `INSERT` statements:
+
+```sql
+COPY items (embedding) FROM STDIN WITH (FORMAT BINARY);
+```
+
+<Tip>
+Add indexes **after** loading your initial data for best performance. Building an index on an already-populated table is faster than incrementally updating it during bulk inserts.
+</Tip>
+
+## Index build performance
+
+### HNSW
+
+HNSW indexes build significantly faster when the entire graph fits in `maintenance_work_mem`:
+
+```sql
+SET maintenance_work_mem = '8GB';
+```
+
+When the graph no longer fits, Postgres emits a notice:
+
+```
+NOTICE:  hnsw graph no longer fits into maintenance_work_mem after 100000 tuples
+DETAIL:  Building will take significantly more time.
+HINT:    Increase maintenance_work_mem to speed up builds.
+```
+
+<Warning>
+Do not set `maintenance_work_mem` so high that it exhausts available server memory.
+</Warning>
+
+Increase the number of parallel workers to speed up builds (2 by default):
+
+```sql
+SET max_parallel_maintenance_workers = 7; -- plus leader
+```
+
+If you use a large number of workers, you may also need to raise the global worker limit (8 by default):
+
+```sql
+SET max_parallel_workers = 16;
+```
+
+### IVFFlat
+
+IVFFlat index builds also benefit from parallel workers:
+
+```sql
+SET max_parallel_maintenance_workers = 7; -- plus leader
+```
+
+### Production indexes
+
+In production, create indexes concurrently to avoid blocking writes:
+
+```sql
+CREATE INDEX CONCURRENTLY ON items USING hnsw (embedding vector_l2_ops);
+```
+
+## Query performance
+
+### Exact search (no index)
+
+Increase the number of parallel workers for table scans:
+
+```sql
+SET max_parallel_workers_per_gather = 4;
+```
+
+If your vectors are normalized to length 1 (such as OpenAI embeddings), use inner product (`<#>`) for best performance:
+
+```sql
+SELECT * FROM items ORDER BY embedding <#> '[3,1,2]' LIMIT 5;
+```
+
+### Approximate search
+
+**IVFFlat:** Increase the number of inverted lists to improve speed at the expense of recall:
+
+```sql
+CREATE INDEX ON items USING ivfflat (embedding vector_l2_ops) WITH (lists = 1000);
+```
+
+**HNSW:** Tune `ef_search` to balance recall and speed (40 by default). A higher value improves recall at the cost of query latency:
+
+```sql
+SET hnsw.ef_search = 100;
+```
+
+Use `SET LOCAL` to apply the setting for a single query only:
+
+```sql
+BEGIN;
+SET LOCAL hnsw.ef_search = 100;
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
+
+### Debugging query plans
+
+Use `EXPLAIN (ANALYZE, BUFFERS)` to inspect how a query executes and whether it is using an index:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+```
+
+## Storage
+
+The Postgres query planner does not account for TOAST (out-of-line) storage in cost estimates. Storing vectors inline helps the planner make better decisions and can also avoid TOAST overhead:
+
+```sql
+ALTER TABLE items ALTER COLUMN embedding SET STORAGE PLAIN;
+```
+
+## Vacuuming HNSW indexes
+
+Vacuuming can be slow for HNSW indexes. Speed it up by reindexing first, then running vacuum:
+
+```sql
+REINDEX INDEX CONCURRENTLY index_name;
+VACUUM table_name;
+```

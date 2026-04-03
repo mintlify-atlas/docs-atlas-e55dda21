@@ -1,0 +1,144 @@
+---
+title: "HNSW indexes"
+description: "Create and tune HNSW (Hierarchical Navigable Small World) indexes for fast approximate nearest neighbor search in pgvector."
+---
+
+HNSW builds a multilayer graph over your vectors. Queries traverse the graph from the top layer down, narrowing the candidate set at each layer to find approximate nearest neighbors efficiently.
+
+Compared to IVFFlat, HNSW offers a better speed-recall tradeoff at query time, but requires more memory and takes longer to build. HNSW indexes can also be created on an empty table — there is no training step.
+
+## Creating an HNSW index
+
+Create one index per distance function you intend to query with.
+
+```sql
+-- L2 distance
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops);
+
+-- Inner product
+CREATE INDEX ON items USING hnsw (embedding vector_ip_ops);
+
+-- Cosine distance
+CREATE INDEX ON items USING hnsw (embedding vector_cosine_ops);
+
+-- L1 distance
+CREATE INDEX ON items USING hnsw (embedding vector_l1_ops);
+
+-- Hamming distance (bit type)
+CREATE INDEX ON items USING hnsw (embedding bit_hamming_ops);
+
+-- Jaccard distance (bit type)
+CREATE INDEX ON items USING hnsw (embedding bit_jaccard_ops);
+```
+
+<Note>
+  For `halfvec`, use `halfvec_l2_ops`, `halfvec_ip_ops`, `halfvec_cosine_ops`, and `halfvec_l1_ops`. For `sparsevec`, use `sparsevec_l2_ops`, `sparsevec_ip_ops`, and `sparsevec_cosine_ops`.
+</Note>
+
+### Supported types
+
+| Type | Maximum |
+| --- | --- |
+| `vector` | 2,000 dimensions |
+| `halfvec` | 4,000 dimensions |
+| `bit` | 64,000 dimensions |
+| `sparsevec` | 1,000 non-zero elements |
+
+## Index options
+
+Specify HNSW parameters with the `WITH` clause:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops)
+  WITH (m = 16, ef_construction = 64);
+```
+
+| Parameter | Default | Range | Description |
+| --- | --- | --- | --- |
+| `m` | `16` | 2–100 | Maximum number of connections per layer. Higher values improve recall but increase memory and build time. |
+| `ef_construction` | `64` | 4–1000 | Size of the dynamic candidate list during graph construction. Higher values improve recall at the cost of build time. |
+
+<Tip>
+  Use the defaults unless you are seeing low recall. Changes to `ef_construction` have the largest impact on recall; changes to `m` affect both recall and memory usage.
+</Tip>
+
+## Query options
+
+Control the size of the dynamic candidate list used during search:
+
+```sql
+SET hnsw.ef_search = 100;
+```
+
+| Parameter | Default | Range | Description |
+| --- | --- | --- | --- |
+| `hnsw.ef_search` | `40` | 1–1000 | Size of the candidate list at query time. Higher values improve recall at the cost of speed. |
+
+To set `ef_search` for a single query, use `SET LOCAL` inside a transaction:
+
+```sql
+BEGIN;
+SET LOCAL hnsw.ef_search = 100;
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
+
+## Index build time
+
+HNSW indexes build significantly faster when the graph fits into `maintenance_work_mem`. Set it before creating the index:
+
+```sql
+SET maintenance_work_mem = '8GB';
+```
+
+<Warning>
+  Do not set `maintenance_work_mem` so high that it exhausts available memory on your server.
+</Warning>
+
+When the graph exceeds the available memory, Postgres emits a notice:
+
+```
+NOTICE:  hnsw graph no longer fits into maintenance_work_mem after 100000 tuples
+DETAIL:  Building will take significantly more time.
+HINT:    Increase maintenance_work_mem to speed up builds.
+```
+
+### Additional build time tips
+
+- **Load data first, then index.** Building the index after loading your initial data is faster than inserting rows one by one into an indexed table.
+- **Use parallel workers.** The default is 2 workers (plus the leader process). Increase this for faster builds on multi-core machines:
+
+  ```sql
+  SET max_parallel_maintenance_workers = 7; -- plus leader
+  ```
+
+  For a large number of workers, you may also need to increase `max_parallel_workers` (8 by default).
+
+- **Create indexes concurrently in production** to avoid blocking writes:
+
+  ```sql
+  CREATE INDEX CONCURRENTLY ON items USING hnsw (embedding vector_l2_ops);
+  ```
+
+## Indexing progress
+
+Monitor build progress using `pg_stat_progress_create_index`:
+
+```sql
+SELECT phase, round(100.0 * blocks_done / nullif(blocks_total, 0), 1) AS "%"
+FROM pg_stat_progress_create_index;
+```
+
+The HNSW build has two phases:
+
+1. `initializing`
+2. `loading tuples`
+
+## Vacuuming
+
+Vacuuming HNSW indexes can take a long time. Speed it up by reindexing first, then running `VACUUM`:
+
+```sql
+REINDEX INDEX CONCURRENTLY index_name;
+VACUUM table_name;
+```

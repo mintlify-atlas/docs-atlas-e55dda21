@@ -1,0 +1,130 @@
+---
+title: 'Hybrid search'
+description: 'Combine vector similarity search with Postgres full-text search to get the benefits of semantic understanding and exact keyword matching.'
+---
+
+Hybrid search merges two complementary retrieval strategies:
+
+- **Vector search** — finds semantically similar results even when exact keywords don't match
+- **Full-text search** — finds documents containing specific keywords with high precision
+
+Using both together covers cases that either approach alone would miss.
+
+## Prerequisites
+
+Your table needs both a vector column and a `tsvector` column (or one that can be derived from text content).
+
+```sql
+CREATE TABLE items (
+    id        bigserial PRIMARY KEY,
+    content   text,
+    textsearch tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED,
+    embedding vector(1536)
+);
+
+-- Index for full-text search
+CREATE INDEX ON items USING gin(textsearch);
+
+-- Index for vector search
+CREATE INDEX ON items USING hnsw (embedding vector_cosine_ops);
+```
+
+<Tip>
+Using a `GENERATED ALWAYS AS ... STORED` column keeps `textsearch` automatically in sync with `content` without requiring application-level updates.
+</Tip>
+
+## Running each search independently
+
+### Vector search
+
+```sql
+SELECT id, content
+FROM items
+ORDER BY embedding <=> '[...]'
+LIMIT 20;
+```
+
+### Full-text search
+
+```sql
+SELECT id, content
+FROM items, plainto_tsquery('english', 'hello search') query
+WHERE textsearch @@ query
+ORDER BY ts_rank_cd(textsearch, query) DESC
+LIMIT 20;
+```
+
+## Combining results with Reciprocal Rank Fusion
+
+Reciprocal Rank Fusion (RRF) merges two independently ranked lists into a single score. Each result earns points based on its rank in each list (`1 / (k + rank)`), and the scores are summed.
+
+```sql
+WITH semantic AS (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> '[...]') AS rank
+    FROM items
+    ORDER BY embedding <=> '[...]'
+    LIMIT 20
+),
+keyword AS (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(textsearch, query) DESC) AS rank
+    FROM items, plainto_tsquery('english', 'hello search') query
+    WHERE textsearch @@ query
+    ORDER BY ts_rank_cd(textsearch, query) DESC
+    LIMIT 20
+)
+SELECT
+    COALESCE(s.id, k.id) AS id,
+    COALESCE(1.0 / (60 + s.rank), 0) +
+    COALESCE(1.0 / (60 + k.rank), 0) AS score
+FROM semantic s
+FULL OUTER JOIN keyword k ON s.id = k.id
+ORDER BY score DESC
+LIMIT 5;
+```
+
+<Note>
+The constant `60` in the RRF formula is a smoothing parameter. A value of 60 is commonly used and works well in practice, but you can tune it for your dataset.
+</Note>
+
+## Re-ranking approaches
+
+<Tabs>
+  <Tab title="Reciprocal Rank Fusion">
+    RRF is a simple, effective method that requires no additional models. It works purely on rank positions, so the absolute scores from vector and text search don't need to be comparable.
+
+    **Advantages:**
+    - No additional infrastructure or models required
+    - Fast — only requires ranked result sets
+    - Works well in practice across many domains
+
+    **Trade-offs:**
+    - Ignores the magnitude of scores (a rank-1 result with score 0.99 and one with 0.51 are treated identically)
+  </Tab>
+  <Tab title="Cross-encoder re-ranking">
+    A cross-encoder model takes the query and each candidate document as a pair and produces a relevance score. This is more accurate than RRF but requires running inference.
+
+    **Typical flow:**
+
+    1. Retrieve candidates with vector + keyword search (e.g., top 50 from each)
+    2. Send `(query, document)` pairs to a cross-encoder model
+    3. Sort by cross-encoder score and return top results
+
+    **Advantages:**
+    - Higher accuracy — the model sees the full query-document interaction
+    - Can be used as a final re-ranking step after coarse retrieval
+
+    **Trade-offs:**
+    - Requires a hosted or self-hosted cross-encoder model
+    - Adds latency proportional to the number of candidates
+  </Tab>
+</Tabs>
+
+## Tips
+
+<Tip>
+Retrieve more candidates than you need from each search before merging (e.g., top 20-50), then return only the top 5-10 after fusion. This improves recall.
+</Tip>
+
+<Note>
+Full-text search only returns rows that contain a keyword match. If a semantically relevant document uses different terminology, it will only appear in the vector search results — which is exactly why combining the two strategies helps.
+</Note>

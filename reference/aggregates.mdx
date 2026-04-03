@@ -1,0 +1,103 @@
+---
+title: Aggregate Functions
+description: Reference for pgvector aggregate functions for computing averages and sums over vector and halfvec columns.
+---
+
+pgvector extends the standard PostgreSQL aggregate functions `avg` and `sum` to work with vector types. These aggregates are `PARALLEL SAFE` and can be combined with standard `GROUP BY` clauses.
+
+## Vector aggregates
+
+Applies to the `vector` type (single-precision floating-point, up to 16,000 dimensions).
+
+| Function | Return type | Description | Added |
+|----------|-------------|-------------|-------|
+| `avg(vector) → vector` | `vector` | Average (centroid) of all vectors | |
+| `sum(vector) → vector` | `vector` | Element-wise sum of all vectors | 0.5.0 |
+
+---
+
+## Halfvec aggregates
+
+Applies to the `halfvec` type (half-precision floating-point, added in **0.7.0**).
+
+| Function | Return type | Description |
+|----------|-------------|-------------|
+| `avg(halfvec) → halfvec` | `halfvec` | Average (centroid) of all half vectors |
+| `sum(halfvec) → halfvec` | `halfvec` | Element-wise sum of all half vectors |
+
+---
+
+## Usage examples
+
+### Average all vectors
+
+```sql
+SELECT AVG(embedding) FROM items;
+```
+
+### Average by group
+
+```sql
+SELECT category_id, AVG(embedding) FROM items GROUP BY category_id;
+```
+
+### Sum vectors
+
+```sql
+SELECT SUM(embedding) FROM items;
+```
+
+### Sum by group
+
+```sql
+SELECT category_id, SUM(embedding) FROM items GROUP BY category_id;
+```
+
+---
+
+## Use cases
+
+### Centroid calculation for clustering
+
+The `avg` aggregate computes the centroid of a set of vectors, which is the central point used in clustering algorithms like k-means. You can use it to find the center of a cluster after grouping:
+
+```sql
+-- Compute centroids for each cluster label
+SELECT cluster_id, AVG(embedding) AS centroid
+FROM items
+GROUP BY cluster_id;
+```
+
+### Aggregating embeddings by category
+
+Averaging embeddings within a category produces a single representative vector. This is useful for recommendation systems where you want to compare a user's interest profile (the average of their past interactions) against candidate items:
+
+```sql
+-- Build a per-category representative embedding
+SELECT category_id, AVG(embedding) AS category_embedding
+FROM items
+GROUP BY category_id;
+```
+
+You can then use the resulting category embedding in a similarity query:
+
+```sql
+-- Find categories most similar to a given query vector
+SELECT category_id, AVG(embedding) AS centroid
+FROM items
+GROUP BY category_id
+ORDER BY AVG(embedding) <=> '[1,2,3]'
+LIMIT 5;
+```
+
+<Note>
+`NULL` vectors are excluded from aggregation, consistent with standard PostgreSQL aggregate behavior.
+</Note>
+
+<Tip>
+For `halfvec`, the same syntax applies — just ensure the column type is `halfvec`:
+
+```sql
+SELECT AVG(embedding) FROM items; -- works for both vector and halfvec columns
+```
+</Tip>

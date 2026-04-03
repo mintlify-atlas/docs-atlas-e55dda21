@@ -1,0 +1,91 @@
+---
+title: "Scaling"
+description: "Scale pgvector vertically and horizontally using standard Postgres scaling techniques."
+---
+
+pgvector scales the same way Postgres scales. There is no special configuration required — any Postgres scaling strategy applies directly.
+
+## Vertical scaling
+
+Scale a single instance by increasing its memory, CPU, and storage.
+
+**Memory** has the most impact on vector search performance. Indexes that fit entirely in RAM avoid disk I/O and deliver consistent low-latency queries.
+
+```sql
+-- Check current memory settings
+SHOW shared_buffers;
+SHOW work_mem;
+SHOW maintenance_work_mem;
+```
+
+Use a tool like [PgTune](https://pgtune.leopard.in.ua/) to derive good starting values for your hardware. Key parameters:
+
+- `shared_buffers` — typically 25% of server RAM
+- `work_mem` — used per sort/hash operation; increase for large vector queries
+- `maintenance_work_mem` — used during index builds; set high to speed up HNSW builds
+
+```sql
+-- Example: increase maintenance memory for faster index builds
+SET maintenance_work_mem = '8GB';
+```
+
+**CPU** affects parallel index builds and parallel sequential scans. Increase `max_parallel_maintenance_workers` for faster index creation:
+
+```sql
+SET max_parallel_maintenance_workers = 7; -- plus leader
+SET max_parallel_workers = 16;            -- pool for all parallel operations
+```
+
+## Horizontal scaling
+
+### Read replicas
+
+pgvector uses the Postgres write-ahead log (WAL) for all writes, so standard Postgres streaming replication works out of the box. Direct read-heavy vector search traffic to replicas.
+
+<Note>
+  HNSW and IVFFlat indexes replicate automatically — no extra configuration needed.
+</Note>
+
+### Sharding with Citus
+
+For write-heavy workloads or datasets that exceed a single node, use [Citus](https://github.com/citusdata/citus) to distribute tables across multiple Postgres nodes.
+
+### Table partitioning
+
+Partition large tables to keep indexes manageable and enable parallel scans across partitions.
+
+```sql
+-- Partition by a metadata column
+CREATE TABLE items (
+  embedding vector(1536),
+  category_id int
+) PARTITION BY LIST(category_id);
+```
+
+Partitioning also enables [partial filtering](/indexing/filtering) strategies where each partition gets its own index.
+
+## Storage limits
+
+| Configuration | Limit |
+|---------------|-------|
+| Non-partitioned table | 32 TB (Postgres default) |
+| Partitioned table | Thousands of partitions × 32 TB each |
+| `vector` dimensions | Up to 16,000 |
+| `halfvec` dimensions | Up to 16,000 |
+| `bit` dimensions | Up to 64,000 (for indexing) |
+
+## Replication
+
+pgvector fully supports Postgres replication:
+
+- **Streaming replication** — standard hot standby works with no changes
+- **Logical replication** — supported
+- **Point-in-time recovery (PITR)** — supported via WAL
+
+<Tip>
+  When running parallel HNSW index builds in Docker, set `--shm-size` to at least the value of `maintenance_work_mem` to avoid shared memory errors.
+
+  ```bash
+  docker run --shm-size=1g ...
+  ```
+</Tip>

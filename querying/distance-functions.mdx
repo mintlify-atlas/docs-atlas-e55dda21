@@ -1,0 +1,171 @@
+---
+title: 'Distance functions'
+description: 'Reference for all distance operators in pgvector, with guidance on when to use each and how to interpret results.'
+---
+
+pgvector supports six distance operators for vector similarity search. Choosing the right one depends on your vector type and whether magnitude matters.
+
+## Supported operators
+
+| Operator | Name | Notes |
+|----------|------|-------|
+| `<->` | L2 (Euclidean) distance | Default choice for unnormalized vectors |
+| `<#>` | Negative inner product | Returns negative value; use for normalized vectors |
+| `<=>` | Cosine distance | Scale-invariant; use when direction matters, not magnitude |
+| `<+>` | L1 (taxicab) distance | Added in 0.7.0 |
+| `<~>` | Hamming distance | Binary vectors only; added in 0.7.0 |
+| `<%>` | Jaccard distance | Binary vectors only; added in 0.7.0 |
+
+## Querying patterns
+
+### Nearest neighbors to a vector
+
+```sql
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+```
+
+### Nearest neighbors to a row
+
+```sql
+SELECT * FROM items
+WHERE id != 1
+ORDER BY embedding <-> (SELECT embedding FROM items WHERE id = 1)
+LIMIT 5;
+```
+
+### Rows within a certain distance
+
+```sql
+SELECT * FROM items WHERE embedding <-> '[3,1,2]' < 5;
+```
+
+<Note>
+Combine distance filter queries with `ORDER BY` and `LIMIT` to allow the planner to use an index.
+</Note>
+
+### Returning the distance value
+
+```sql
+SELECT embedding <-> '[3,1,2]' AS distance FROM items;
+```
+
+## Operator quirks
+
+### Inner product (`<#>`)
+
+The `<#>` operator returns the **negative** inner product. Postgres only supports ascending index scans on operators, so the sign is flipped to turn maximization (inner product) into minimization.
+
+To get the actual inner product, multiply by `-1`:
+
+```sql
+SELECT (embedding <#> '[3,1,2]') * -1 AS inner_product FROM items;
+```
+
+<Warning>
+Do not use `ORDER BY embedding <#> '...' DESC`. This defeats the purpose of the sign flip and prevents index use. Always use `ORDER BY embedding <#> '...'` (ascending) to find the highest inner products.
+</Warning>
+
+### Cosine similarity
+
+pgvector exposes cosine **distance** (`<=>`). To get cosine **similarity**, subtract from 1:
+
+```sql
+SELECT 1 - (embedding <=> '[3,1,2]') AS cosine_similarity FROM items;
+```
+
+<Note>
+You cannot use `ORDER BY 1 - (embedding <=> '...')` with an index. Sort by the raw cosine distance in ascending order instead, then compute similarity in a wrapper query or application layer.
+</Note>
+
+## Aggregates
+
+Average all vectors in a table:
+
+```sql
+SELECT AVG(embedding) FROM items;
+```
+
+Average vectors by group:
+
+```sql
+SELECT category_id, AVG(embedding) FROM items GROUP BY category_id;
+```
+
+## When to use each operator
+
+<Tabs>
+  <Tab title="L2 distance (`<->`)">
+    Use for general-purpose similarity search when vectors are **not** normalized to unit length. L2 distance measures straight-line distance in vector space and is sensitive to both direction and magnitude.
+
+    ```sql
+    SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+    ```
+
+    Best index op class: `vector_l2_ops`
+  </Tab>
+  <Tab title="Inner product (`<#>`)">
+    Use for **normalized vectors** (e.g., OpenAI embeddings). When all vectors have unit length, inner product and cosine similarity are equivalent, but inner product is faster with HNSW.
+
+    ```sql
+    SELECT * FROM items ORDER BY embedding <#> '[3,1,2]' LIMIT 5;
+    ```
+
+    Best index op class: `vector_ip_ops`
+  </Tab>
+  <Tab title="Cosine distance (`<=>`)">
+    Use when vector **magnitude does not matter** — only direction. Cosine distance is scale-invariant, so two vectors pointing in the same direction score 0 regardless of their lengths.
+
+    ```sql
+    SELECT * FROM items ORDER BY embedding <=> '[3,1,2]' LIMIT 5;
+    ```
+
+    Best index op class: `vector_cosine_ops`
+
+    <Note>
+    Zero vectors are not indexed for cosine distance.
+    </Note>
+  </Tab>
+  <Tab title="L1 distance (`<+>`)">
+    Use for Manhattan (taxicab) distance scenarios. L1 sums the absolute differences along each dimension.
+
+    ```sql
+    SELECT * FROM items ORDER BY embedding <+> '[3,1,2]' LIMIT 5;
+    ```
+
+    Best index op class: `vector_l1_ops`
+
+    Added in pgvector 0.7.0.
+  </Tab>
+  <Tab title="Hamming / Jaccard (`<~>` / `<%>`)">
+    Use with **binary vectors** (`bit` type only). Hamming distance counts differing bits; Jaccard distance measures set dissimilarity.
+
+    ```sql
+    -- Hamming distance
+    SELECT * FROM items ORDER BY embedding <~> '101' LIMIT 5;
+
+    -- Jaccard distance
+    SELECT * FROM items ORDER BY embedding <%> '101' LIMIT 5;
+    ```
+
+    Best index op classes: `bit_hamming_ops`, `bit_jaccard_ops`
+
+    Both added in pgvector 0.7.0.
+  </Tab>
+</Tabs>
+
+## Quick reference
+
+<CardGroup cols={2}>
+  <Card title="Normalized vectors" icon="arrows-to-dot">
+    Use inner product (`<#>`) for best index performance with embeddings like OpenAI's, which are normalized to unit length.
+  </Card>
+  <Card title="Unnormalized vectors" icon="vector-square">
+    Use L2 distance (`<->`) as the general default when vector magnitude carries meaning.
+  </Card>
+  <Card title="Direction only" icon="compass">
+    Use cosine distance (`<=>`) when you care about semantic direction but not scale.
+  </Card>
+  <Card title="Binary vectors" icon="circle-half-stroke">
+    Use Hamming (`<~>`) or Jaccard (`<%>`) distance with the `bit` type.
+  </Card>
+</CardGroup>

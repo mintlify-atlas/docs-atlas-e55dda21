@@ -1,0 +1,453 @@
+---
+title: "Installation"
+description: "Install pgvector 0.8.2 on your system using any of the available methods: source, Docker, package managers, or a hosted provider."
+---
+
+## Choose your installation method
+
+<Tabs>
+
+<Tab title="Linux / Mac">
+
+## Build from source
+
+Compiling from source works on Linux and Mac and supports Postgres 13+.
+
+<Steps>
+
+<Step title="Clone the repository">
+
+```bash
+cd /tmp
+git clone --branch v0.8.2 https://github.com/pgvector/pgvector.git
+cd pgvector
+```
+
+</Step>
+
+<Step title="Build and install">
+
+```bash
+make
+make install # may need sudo
+```
+
+</Step>
+
+<Step title="Enable the extension in your database">
+
+Connect to your database and run:
+
+```sql
+CREATE EXTENSION vector;
+```
+
+</Step>
+
+</Steps>
+
+### Troubleshooting
+
+<AccordionGroup>
+
+<Accordion title="Multiple Postgres installations">
+
+If your machine has more than one Postgres installation, specify which `pg_config` to use before running `make`:
+
+```bash
+export PG_CONFIG=/Library/PostgreSQL/18/bin/pg_config
+```
+
+Then re-run the installation steps. If you ran `make` before setting `PG_CONFIG`, run `make clean` first.
+
+If `sudo` is required for `make install`:
+
+```bash
+sudo --preserve-env=PG_CONFIG make install
+```
+
+Common `pg_config` paths on Mac:
+
+| Installation | Path |
+|---|---|
+| EDB installer | `/Library/PostgreSQL/18/bin/pg_config` |
+| Homebrew (arm64) | `/opt/homebrew/opt/postgresql@18/bin/pg_config` |
+| Homebrew (x86-64) | `/usr/local/opt/postgresql@18/bin/pg_config` |
+
+Replace `18` with your Postgres server version.
+
+</Accordion>
+
+<Accordion title="Missing header: postgres.h not found">
+
+If compilation fails with:
+
+```
+fatal error: postgres.h: No such file or directory
+```
+
+Install the Postgres development files:
+
+```bash
+sudo apt install postgresql-server-dev-18
+```
+
+Replace `18` with your Postgres server version.
+
+</Accordion>
+
+<Accordion title="Missing SDK on Mac">
+
+If compilation fails with `warning: no such sysroot directory`, your Postgres installation references an SDK path that no longer exists. Check the path with:
+
+```bash
+pg_config --cppflags
+```
+
+Reinstall Postgres to fix this.
+
+</Accordion>
+
+<Accordion title="Portability: Illegal instruction errors">
+
+By default, pgvector compiles with `-march=native` on some platforms for best performance. This can cause `Illegal instruction` errors when the compiled extension is run on a different machine.
+
+To compile for portability:
+
+```bash
+make OPTFLAGS=""
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+</Tab>
+
+<Tab title="Windows">
+
+## Build with nmake
+
+<Steps>
+
+<Step title="Install Visual Studio C++ support">
+
+Ensure [C++ support in Visual Studio](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line?view=msvc-170#download-and-install-the-tools) is installed.
+
+</Step>
+
+<Step title="Open the developer command prompt">
+
+Run **x64 Native Tools Command Prompt for VS [version]** as administrator.
+
+</Step>
+
+<Step title="Clone and build">
+
+```cmd
+set "PGROOT=C:\Program Files\PostgreSQL\18"
+cd %TEMP%
+git clone --branch v0.8.2 https://github.com/pgvector/pgvector.git
+cd pgvector
+nmake /F Makefile.win
+nmake /F Makefile.win install
+```
+
+Replace `18` in the `PGROOT` path with your Postgres server version.
+
+</Step>
+
+<Step title="Enable the extension in your database">
+
+```sql
+CREATE EXTENSION vector;
+```
+
+</Step>
+
+</Steps>
+
+### Troubleshooting
+
+<AccordionGroup>
+
+<Accordion title="Missing header: postgres.h not found">
+
+If compilation fails with:
+
+```
+Cannot open include file: 'postgres.h': No such file or directory
+```
+
+Verify that `PGROOT` points to the correct Postgres installation directory.
+
+</Accordion>
+
+<Accordion title="Mismatched architecture">
+
+If compilation fails with:
+
+```
+error C2196: case value '4' already used
+```
+
+Make sure you opened the **x64 Native Tools Command Prompt** (not a 32-bit prompt). Then clean and retry:
+
+```cmd
+nmake /F Makefile.win clean
+```
+
+Re-run the installation steps.
+
+</Accordion>
+
+<Accordion title="Missing symbol with Postgres 17.0–17.2">
+
+If linking fails with:
+
+```
+unresolved external symbol float_to_shortest_decimal_bufn
+```
+
+Upgrade to Postgres 17.3 or later.
+
+</Accordion>
+
+<Accordion title="Access denied during install">
+
+If `nmake /F Makefile.win install` fails with `Access is denied`, re-run the command prompt as administrator and retry.
+
+</Accordion>
+
+</AccordionGroup>
+
+</Tab>
+
+<Tab title="Docker">
+
+## Docker
+
+Pull the official image, which extends the [official Postgres image](https://hub.docker.com/_/postgres):
+
+```bash
+docker pull pgvector/pgvector:pg18
+```
+
+Replace `18` with your target Postgres major version. Run it the same way as the standard Postgres image.
+
+### Supported tags
+
+Tags follow the pattern `<pgvector-version>-pg<postgres-version>-<debian-codename>`.
+
+| Postgres 18 | Postgres 17 | Postgres 16 | Postgres 15 | Postgres 14 | Postgres 13 |
+|---|---|---|---|---|---|
+| `pg18`, `0.8.2-pg18` | `pg17`, `0.8.2-pg17` | `pg16`, `0.8.2-pg16` | `pg15`, `0.8.2-pg15` | `pg14`, `0.8.2-pg14` | `pg13`, `0.8.2-pg13` |
+| `pg18-bookworm`, `0.8.2-pg18-bookworm` | `pg17-bookworm`, `0.8.2-pg17-bookworm` | `pg16-bookworm`, `0.8.2-pg16-bookworm` | `pg15-bookworm`, `0.8.2-pg15-bookworm` | `pg14-bookworm`, `0.8.2-pg14-bookworm` | `pg13-bookworm`, `0.8.2-pg13-bookworm` |
+| `pg18-trixie`, `0.8.2-pg18-trixie` | `pg17-trixie`, `0.8.2-pg17-trixie` | `pg16-trixie`, `0.8.2-pg16-trixie` | `pg15-trixie`, `0.8.2-pg15-trixie` | `pg14-trixie`, `0.8.2-pg14-trixie` | `pg13-trixie`, `0.8.2-pg13-trixie` |
+
+### Build the image manually
+
+```bash
+git clone --branch v0.8.2 https://github.com/pgvector/pgvector.git
+cd pgvector
+docker build --pull --build-arg PG_MAJOR=18 -t myuser/pgvector .
+```
+
+### Parallel HNSW index builds
+
+If you increase `maintenance_work_mem` to speed up HNSW index builds, set `--shm-size` to at least the same value to avoid errors:
+
+```bash
+docker run --shm-size=1g ...
+```
+
+</Tab>
+
+<Tab title="Homebrew">
+
+## Homebrew
+
+With a Homebrew-managed Postgres installation:
+
+```bash
+brew install pgvector
+```
+
+<Note>
+  This installs pgvector into the `postgresql@18` and `postgresql@17` Homebrew formulas only.
+</Note>
+
+After installation, enable the extension in your database:
+
+```sql
+CREATE EXTENSION vector;
+```
+
+</Tab>
+
+<Tab title="APT (Debian/Ubuntu)">
+
+## APT
+
+Debian and Ubuntu packages are available from the [PostgreSQL APT Repository](https://wiki.postgresql.org/wiki/Apt).
+
+<Steps>
+
+<Step title="Set up the PostgreSQL APT repository">
+
+Follow the [APT quickstart instructions](https://wiki.postgresql.org/wiki/Apt#Quickstart) on the PostgreSQL wiki.
+
+</Step>
+
+<Step title="Install pgvector">
+
+```bash
+sudo apt install postgresql-18-pgvector
+```
+
+Replace `18` with your Postgres server version.
+
+</Step>
+
+<Step title="Enable the extension">
+
+```sql
+CREATE EXTENSION vector;
+```
+
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="Yum / DNF (RHEL/CentOS)">
+
+## Yum / DNF
+
+RPM packages are available from the [PostgreSQL Yum Repository](https://yum.postgresql.org/).
+
+<Steps>
+
+<Step title="Set up the PostgreSQL Yum repository">
+
+Follow the [setup instructions](https://www.postgresql.org/download/linux/redhat/) for your distribution.
+
+</Step>
+
+<Step title="Install pgvector">
+
+```bash
+sudo yum install pgvector_18
+# or
+sudo dnf install pgvector_18
+```
+
+Replace `18` with your Postgres server version.
+
+</Step>
+
+<Step title="Enable the extension">
+
+```sql
+CREATE EXTENSION vector;
+```
+
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="Other methods">
+
+## PGXN
+
+Install from the [PostgreSQL Extension Network](https://pgxn.org/dist/vector):
+
+```bash
+pgxn install vector
+```
+
+---
+
+## pkg (FreeBSD)
+
+Install the package:
+
+```bash
+pkg install postgresql17-pgvector
+```
+
+Or install from ports:
+
+```bash
+cd /usr/ports/databases/pgvector
+make install
+```
+
+---
+
+## APK (Alpine)
+
+```bash
+apk add postgresql-pgvector
+```
+
+---
+
+## conda-forge
+
+With a Conda-managed Postgres installation:
+
+```bash
+conda install -c conda-forge pgvector
+```
+
+<Info>
+  The conda-forge package is community-maintained by [@mmcauliffe](https://github.com/mmcauliffe).
+</Info>
+
+---
+
+## Postgres.app
+
+Download the [latest release of Postgres.app](https://postgresapp.com/downloads.html) (requires Postgres 15+). pgvector is included.
+
+---
+
+## Hosted providers
+
+pgvector is available on many hosted Postgres providers. See the [list of supported providers](https://github.com/pgvector/pgvector/issues/54).
+
+</Tab>
+
+</Tabs>
+
+## Upgrading
+
+Install the latest version using the same method you used originally. Then, in each database where you use pgvector, run:
+
+```sql
+ALTER EXTENSION vector UPDATE;
+```
+
+Check the currently installed version with:
+
+```sql
+SELECT extversion FROM pg_extension WHERE extname = 'vector';
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+
+<Card title="Quickstart" icon="rocket" href="/quickstart">
+  Create a table, insert vectors, and run your first similarity query.
+</Card>
+
+<Card title="Indexing" icon="diagram-project" href="/indexing/overview">
+  Add HNSW or IVFFlat indexes to speed up approximate nearest neighbor search.
+</Card>
+
+</CardGroup>

@@ -1,80 +1,205 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Enable pgvector, create a table with a vector column, insert embeddings, and run your first similarity query in minutes."
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+pgvector must be installed before you can enable it. See the [installation guide](/installation) if you haven't done this yet.
 
-### Step 1: Set up your local environment
+## Get up and running
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
 
-### Step 2: Deploy your changes
+<Step title="Enable the extension">
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+Connect to your database and run this once per database where you want to use pgvector:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```sql
+CREATE EXTENSION vector;
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+</Step>
 
-### Step 3: Go live
+<Step title="Create a table with a vector column">
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+Create a table with a `vector` column. The number in parentheses is the number of dimensions — set this to match your embedding model's output size.
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding vector(3));
+```
+
+You can also add a vector column to an existing table:
+
+```sql
+ALTER TABLE items ADD COLUMN embedding vector(3);
+```
+
+<Tip>
+  For real-world use, replace `3` with your model's embedding dimensions. For example, OpenAI's `text-embedding-3-small` produces 1,536-dimensional embeddings.
+</Tip>
+
+</Step>
+
+<Step title="Insert vectors">
+
+Insert vectors using array literal syntax:
+
+```sql
+INSERT INTO items (embedding) VALUES ('[1,2,3]'), ('[4,5,6]');
+```
+
+For bulk loading, use `COPY` for best performance:
+
+```sql
+COPY items (embedding) FROM STDIN WITH (FORMAT BINARY);
+```
+
+</Step>
+
+<Step title="Query nearest neighbors">
+
+Find the closest vectors to a query vector using a distance operator. The query returns the 5 nearest neighbors by L2 (Euclidean) distance:
+
+```sql
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+```
+
+pgvector supports six distance operators:
+
+| Operator | Distance function |
+|----------|-------------------|
+| `<->` | L2 distance |
+| `<#>` | (negative) inner product |
+| `<=>` | cosine distance |
+| `<+>` | L1 distance |
+| `<~>` | Hamming distance (binary vectors) |
+| `<%>` | Jaccard distance (binary vectors) |
+
+<Note>
+  `<#>` returns the **negative** inner product. Postgres only supports ascending order index scans, so the sign is flipped. Multiply by `-1` to get the true inner product:
+
+  ```sql
+  SELECT (embedding <#> '[3,1,2]') * -1 AS inner_product FROM items;
+  ```
+</Note>
+
+Query by cosine distance — common for text embeddings:
+
+```sql
+SELECT * FROM items ORDER BY embedding <=> '[3,1,2]' LIMIT 5;
+```
+
+Get cosine **similarity** (not distance) using `1 - cosine distance`:
+
+```sql
+SELECT 1 - (embedding <=> '[3,1,2]') AS cosine_similarity FROM items;
+```
+
+Get rows within a certain distance threshold:
+
+```sql
+SELECT * FROM items WHERE embedding <-> '[3,1,2]' < 5;
+```
+
+<Warning>
+  Distance threshold queries (`WHERE embedding <-> ... < 5`) do not use an index on their own. Combine with `ORDER BY` and `LIMIT` to allow index usage.
+</Warning>
+
+Find the nearest neighbors to an existing row (rather than a literal vector):
+
+```sql
+SELECT * FROM items
+WHERE id != 1
+ORDER BY embedding <-> (SELECT embedding FROM items WHERE id = 1)
+LIMIT 5;
+```
+
+</Step>
+
+<Step title="Add an index for faster queries">
+
+By default, pgvector performs exact nearest neighbor search (perfect recall, full table scan). Add an HNSW index to use approximate nearest neighbor search — faster at scale, with slightly lower recall.
+
+Create an HNSW index for L2 distance:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops);
+```
+
+For cosine distance:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding vector_cosine_ops);
+```
+
+For inner product:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding vector_ip_ops);
+```
+
+<Info>
+  Create the index **after** loading your initial data for significantly faster index build times. Adding an index to an already-populated table is always faster than building it incrementally as rows are inserted.
+</Info>
+
+</Step>
+
+</Steps>
+
+## Update and delete operations
+
+Upsert vectors using `ON CONFLICT`:
+
+```sql
+INSERT INTO items (id, embedding) VALUES (1, '[1,2,3]'), (2, '[4,5,6]')
+    ON CONFLICT (id) DO UPDATE SET embedding = EXCLUDED.embedding;
+```
+
+Update a vector:
+
+```sql
+UPDATE items SET embedding = '[1,2,3]' WHERE id = 1;
+```
+
+Delete a row:
+
+```sql
+DELETE FROM items WHERE id = 1;
+```
+
+## Aggregate operations
+
+Average all vectors in a table:
+
+```sql
+SELECT AVG(embedding) FROM items;
+```
+
+Average vectors by group:
+
+```sql
+SELECT category_id, AVG(embedding) FROM items GROUP BY category_id;
+```
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
+<Card title="Indexing overview" icon="diagram-project" href="/indexing/overview">
+  Learn when to use HNSW vs IVFFlat and how to tune index parameters for your workload.
 </Card>
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
+<Card title="Vector types" icon="layer-group" href="/vector-types/vector">
+  Explore half-precision, binary, and sparse vector types for different precision and storage tradeoffs.
 </Card>
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
+<Card title="Distance functions" icon="ruler" href="/querying/distance-functions">
+  Understand all six distance operators and which one is right for your embeddings.
 </Card>
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
+<Card title="Hybrid search" icon="magnifying-glass" href="/querying/hybrid-search">
+  Combine vector similarity search with Postgres full-text search.
 </Card>
 
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

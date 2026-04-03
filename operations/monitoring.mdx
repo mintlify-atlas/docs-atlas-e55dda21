@@ -1,0 +1,94 @@
+---
+title: 'Monitoring'
+description: 'Monitor query performance, track index build progress, measure recall, and inspect query plans in pgvector.'
+---
+
+## Query monitoring with pg_stat_statements
+
+[pg_stat_statements](https://www.postgresql.org/docs/current/pgstatstatements.html) tracks execution statistics for all SQL statements. Add it to `shared_preload_libraries` in `postgresql.conf`, then enable it in each database:
+
+```sql
+CREATE EXTENSION pg_stat_statements;
+```
+
+Retrieve the most time-consuming queries:
+
+```sql
+SELECT query, calls,
+  ROUND((total_plan_time + total_exec_time) / calls) AS avg_time_ms,
+  ROUND((total_plan_time + total_exec_time) / 60000) AS total_time_min
+FROM pg_stat_statements
+ORDER BY total_plan_time + total_exec_time DESC
+LIMIT 20;
+```
+
+## Monitoring recall
+
+Recall measures how well approximate search results match exact search results. Compare both within a transaction using `SET LOCAL` to temporarily disable index scans:
+
+```sql
+BEGIN;
+SET LOCAL enable_indexscan = off; -- use exact search
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
+
+Run the same query without disabling index scans to get approximate results, then compare the two result sets.
+
+## Indexing progress
+
+### HNSW
+
+Check build progress for an HNSW index:
+
+```sql
+SELECT phase, round(100.0 * blocks_done / nullif(blocks_total, 0), 1) AS "%"
+FROM pg_stat_progress_create_index;
+```
+
+HNSW build phases:
+
+1. `initializing`
+2. `loading tuples`
+
+### IVFFlat
+
+Check build progress for an IVFFlat index:
+
+```sql
+SELECT phase, round(100.0 * tuples_done / nullif(tuples_total, 0), 1) AS "%"
+FROM pg_stat_progress_create_index;
+```
+
+IVFFlat build phases:
+
+1. `initializing`
+2. `performing k-means`
+3. `assigning tuples`
+4. `loading tuples`
+
+<Note>
+The `%` column is only populated during the `loading tuples` phase for IVFFlat indexes.
+</Note>
+
+## Index size
+
+Check how much disk space an index occupies:
+
+```sql
+SELECT pg_size_pretty(pg_relation_size('index_name'));
+```
+
+<Tip>
+Indexes that fit entirely in memory generally perform better. Use this query to determine whether your index fits within your available RAM.
+</Tip>
+
+## Debugging query plans
+
+Use `EXPLAIN (ANALYZE, BUFFERS)` to see the full execution plan, actual row counts, timing, and buffer usage:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+```
+
+This helps confirm whether a query is using an index, a parallel scan, or falling back to a sequential scan.

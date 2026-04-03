@@ -1,0 +1,163 @@
+---
+title: Functions
+description: Complete reference for all pgvector scalar functions across vector, halfvec, bit, and sparsevec types.
+---
+
+pgvector provides scalar functions for computing distances, norms, and performing transformations on vector types. All functions listed here are `IMMUTABLE`, `STRICT`, and `PARALLEL SAFE`.
+
+## Vector functions
+
+Applies to the `vector` type (single-precision floating-point, up to 16,000 dimensions).
+
+| Function | Return type | Description | Added |
+|----------|-------------|-------------|-------|
+| `binary_quantize(vector) → bit` | `bit` | Binary quantize | 0.7.0 |
+| `cosine_distance(vector, vector) → double precision` | `double precision` | Cosine distance | |
+| `inner_product(vector, vector) → double precision` | `double precision` | Inner product | |
+| `l1_distance(vector, vector) → double precision` | `double precision` | Taxicab distance | 0.5.0 |
+| `l2_distance(vector, vector) → double precision` | `double precision` | Euclidean distance | |
+| `l2_normalize(vector) → vector` | `vector` | Normalize with Euclidean norm | 0.7.0 |
+| `subvector(vector, integer, integer) → vector` | `vector` | Subvector | 0.7.0 |
+| `vector_dims(vector) → integer` | `integer` | Number of dimensions | |
+| `vector_norm(vector) → double precision` | `double precision` | Euclidean norm | |
+
+### Usage examples
+
+**`subvector`** — extract a slice of a vector starting at position `start` with length `count`:
+
+```sql
+-- Extract dimensions 1–3 from a 5-dimensional vector
+SELECT subvector(embedding, 1, 3) FROM items;
+
+-- Use expression indexing to index only a subvector
+CREATE INDEX ON items USING hnsw ((subvector(embedding, 1, 3)::vector(3)) vector_cosine_ops);
+
+-- Query using the subvector index, then re-rank by the full vector
+SELECT * FROM (
+    SELECT * FROM items
+    ORDER BY subvector(embedding, 1, 3)::vector(3)
+           <=> subvector('[1,2,3,4,5]'::vector, 1, 3)
+    LIMIT 20
+) ORDER BY embedding <=> '[1,2,3,4,5]' LIMIT 5;
+```
+
+**`binary_quantize`** — convert a vector to a binary representation (positive elements → 1, others → 0):
+
+```sql
+-- Use expression indexing for binary quantization
+CREATE INDEX ON items USING hnsw ((binary_quantize(embedding)::bit(3)) bit_hamming_ops);
+
+-- Search by Hamming distance on binary-quantized vectors
+SELECT * FROM items
+ORDER BY binary_quantize(embedding)::bit(3) <~> binary_quantize('[1,-2,3]')
+LIMIT 5;
+
+-- Re-rank by original vectors for better recall
+SELECT * FROM (
+    SELECT * FROM items
+    ORDER BY binary_quantize(embedding)::bit(3) <~> binary_quantize('[1,-2,3]')
+    LIMIT 20
+) ORDER BY embedding <=> '[1,-2,3]' LIMIT 5;
+```
+
+**`l2_normalize`** — normalize a vector to unit length (Euclidean norm = 1):
+
+```sql
+-- Store pre-normalized vectors
+INSERT INTO items (embedding) VALUES (l2_normalize('[1,2,3]'));
+
+-- Normalize at query time
+SELECT * FROM items ORDER BY l2_normalize(embedding) <=> l2_normalize('[1,2,3]') LIMIT 5;
+```
+
+<Tip>
+If your vectors are already normalized to length 1 (such as OpenAI embeddings), use inner product (`<#>`) for best performance — it is equivalent to cosine similarity for unit vectors.
+</Tip>
+
+---
+
+## Halfvec functions
+
+Applies to the `halfvec` type (half-precision floating-point, added in **0.7.0**, up to 16,000 dimensions).
+
+| Function | Return type | Description |
+|----------|-------------|-------------|
+| `binary_quantize(halfvec) → bit` | `bit` | Binary quantize |
+| `cosine_distance(halfvec, halfvec) → double precision` | `double precision` | Cosine distance |
+| `inner_product(halfvec, halfvec) → double precision` | `double precision` | Inner product |
+| `l1_distance(halfvec, halfvec) → double precision` | `double precision` | Taxicab distance |
+| `l2_distance(halfvec, halfvec) → double precision` | `double precision` | Euclidean distance |
+| `l2_norm(halfvec) → double precision` | `double precision` | Euclidean norm |
+| `l2_normalize(halfvec) → halfvec` | `halfvec` | Normalize with Euclidean norm |
+| `subvector(halfvec, integer, integer) → halfvec` | `halfvec` | Subvector |
+| `vector_dims(halfvec) → integer` | `integer` | Number of dimensions |
+
+<Note>
+`halfvec` has `l2_norm` (returning a scalar) instead of `vector_norm`. The `vector` type uses `vector_norm` for the same purpose.
+</Note>
+
+### Usage examples
+
+```sql
+-- Create a halfvec table (supports up to 4,000 dimensions with HNSW indexing)
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding halfvec(3));
+
+-- Normalize a halfvec
+SELECT l2_normalize('[1,2,3]'::halfvec);
+
+-- Get the number of dimensions
+SELECT vector_dims(embedding) FROM items LIMIT 1;
+```
+
+---
+
+## Bit functions
+
+Applies to the `bit` type (binary vectors, added in **0.7.0**, up to 64,000 dimensions).
+
+| Function | Return type | Description |
+|----------|-------------|-------------|
+| `hamming_distance(bit, bit) → double precision` | `double precision` | Hamming distance |
+| `jaccard_distance(bit, bit) → double precision` | `double precision` | Jaccard distance |
+
+### Usage examples
+
+```sql
+-- Compute Hamming distance directly
+SELECT hamming_distance('101'::bit(3), '011'::bit(3));
+
+-- Compute Jaccard distance directly
+SELECT jaccard_distance('101'::bit(3), '011'::bit(3));
+```
+
+<Note>
+These functions are the underlying implementations for the `<~>` and `<%>` distance operators on `bit` values.
+</Note>
+
+---
+
+## Sparsevec functions
+
+Applies to the `sparsevec` type (added in **0.7.0**, up to 16,000 non-zero elements).
+
+| Function | Return type | Description |
+|----------|-------------|-------------|
+| `cosine_distance(sparsevec, sparsevec) → double precision` | `double precision` | Cosine distance |
+| `inner_product(sparsevec, sparsevec) → double precision` | `double precision` | Inner product |
+| `l1_distance(sparsevec, sparsevec) → double precision` | `double precision` | Taxicab distance |
+| `l2_distance(sparsevec, sparsevec) → double precision` | `double precision` | Euclidean distance |
+| `l2_norm(sparsevec) → double precision` | `double precision` | Euclidean norm |
+| `l2_normalize(sparsevec) → sparsevec` | `sparsevec` | Normalize with Euclidean norm |
+
+### Usage examples
+
+```sql
+-- Insert sparse vectors using {index:value}/dimensions literal format
+INSERT INTO items (embedding) VALUES ('{1:1,3:2,5:3}/5'), ('{1:4,3:5,5:6}/5');
+
+-- Compute L2 distance between two sparse vectors
+SELECT l2_distance('{1:1,3:2}/5'::sparsevec, '{1:3,3:1}/5'::sparsevec);
+
+-- Normalize a sparse vector
+SELECT l2_normalize('{1:3,3:4}/5'::sparsevec);
+```

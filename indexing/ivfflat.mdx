@@ -1,0 +1,124 @@
+---
+title: "IVFFlat indexes"
+description: "Create and tune IVFFlat indexes for approximate nearest neighbor search in pgvector with fast build times and low memory usage."
+---
+
+IVFFlat (Inverted File with Flat compression) divides your vectors into a fixed number of lists using k-means clustering. At query time, it searches the subset of lists closest to the query vector rather than scanning all vectors.
+
+Compared to HNSW, IVFFlat is faster to build and uses less memory, but has a lower speed-recall tradeoff at query time.
+
+## Three keys to good recall
+
+<Steps>
+  <Step title="Create the index after loading data">
+    IVFFlat requires a training step (k-means clustering) to build its list centroids. Creating the index on an empty or sparse table produces poor centroids and low recall.
+
+    Load your initial data first, then create the index.
+  </Step>
+  <Step title="Choose an appropriate number of lists">
+    The `lists` parameter controls how many clusters k-means creates. A good starting point:
+
+    - **Up to 1M rows**: `lists = rows / 1000`
+    - **Over 1M rows**: `lists = sqrt(rows)`
+
+    More lists means faster queries (fewer vectors per list) but slower builds and higher memory use.
+  </Step>
+  <Step title="Set an appropriate number of probes at query time">
+    The `ivfflat.probes` parameter controls how many lists are searched per query. A good starting point is `sqrt(lists)`. Higher values improve recall at the cost of speed.
+  </Step>
+</Steps>
+
+## Creating an IVFFlat index
+
+Create one index per distance function you intend to query with.
+
+```sql
+-- L2 distance
+CREATE INDEX ON items USING ivfflat (embedding vector_l2_ops) WITH (lists = 100);
+
+-- Inner product
+CREATE INDEX ON items USING ivfflat (embedding vector_ip_ops) WITH (lists = 100);
+
+-- Cosine distance
+CREATE INDEX ON items USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+
+-- Hamming distance (bit type)
+CREATE INDEX ON items USING ivfflat (embedding bit_hamming_ops) WITH (lists = 100);
+```
+
+<Note>
+  For `halfvec`, use `halfvec_l2_ops`, `halfvec_ip_ops`, and `halfvec_cosine_ops`.
+</Note>
+
+### Supported types
+
+| Type | Maximum |
+| --- | --- |
+| `vector` | 2,000 dimensions |
+| `halfvec` | 4,000 dimensions |
+| `bit` | 64,000 dimensions |
+
+## Index options
+
+| Parameter | Default | Range | Description |
+| --- | --- | --- | --- |
+| `lists` | `100` | 1–32768 | Number of lists (clusters) to create. |
+
+## Query options
+
+Specify how many lists to probe at query time:
+
+```sql
+SET ivfflat.probes = 10;
+```
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `ivfflat.probes` | `1` | Number of lists to search. Higher values improve recall at the cost of speed. |
+
+Setting `ivfflat.probes` equal to the number of lists performs exact nearest neighbor search, but the planner will not use the index in that case.
+
+To set `probes` for a single query, use `SET LOCAL` inside a transaction:
+
+```sql
+BEGIN;
+SET LOCAL ivfflat.probes = 10;
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
+
+## Index build time
+
+Speed up index creation on large tables by increasing the number of parallel workers (2 by default):
+
+```sql
+SET max_parallel_maintenance_workers = 7; -- plus leader
+```
+
+For a large number of workers, you may also need to increase `max_parallel_workers` (8 by default).
+
+Create indexes concurrently in production to avoid blocking writes:
+
+```sql
+CREATE INDEX CONCURRENTLY ON items USING ivfflat (embedding vector_l2_ops) WITH (lists = 100);
+```
+
+## Indexing progress
+
+Monitor build progress using `pg_stat_progress_create_index`:
+
+```sql
+SELECT phase, round(100.0 * tuples_done / nullif(tuples_total, 0), 1) AS "%"
+FROM pg_stat_progress_create_index;
+```
+
+The IVFFlat build has four phases:
+
+1. `initializing`
+2. `performing k-means`
+3. `assigning tuples`
+4. `loading tuples`
+
+<Note>
+  The `%` column is only populated during the `loading tuples` phase. The other phases do not report progress.
+</Note>

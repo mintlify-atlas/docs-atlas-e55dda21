@@ -1,0 +1,170 @@
+---
+title: "Troubleshooting"
+description: "Solutions to common issues with pgvector queries, indexes, and installation."
+---
+
+## Query issues
+
+<AccordionGroup>
+  <Accordion title="Why isn't a query using an index?">
+    The query must have both `ORDER BY` and `LIMIT`, and the `ORDER BY` must be the direct result of a distance operator — not a derived expression.
+
+    ```sql
+    -- Uses the index
+    SELECT * FROM items ORDER BY embedding <=> '[3,1,2]' LIMIT 5;
+
+    -- Does NOT use the index (expression wraps the operator)
+    SELECT * FROM items ORDER BY 1 - (embedding <=> '[3,1,2]') DESC LIMIT 5;
+    ```
+
+    To force index use for debugging:
+
+    ```sql
+    BEGIN;
+    SET LOCAL enable_seqscan = off;
+    SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+    COMMIT;
+    ```
+
+    <Note>
+      If the table is small, Postgres may choose a sequential scan because it's faster. This is correct behavior.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Why isn't a query using a parallel table scan?">
+    The Postgres planner doesn't account for [TOAST out-of-line storage](https://www.postgresql.org/docs/current/storage-toast.html) in its cost estimates, making serial scans appear cheaper than they are.
+
+    Force a parallel scan for a single query:
+
+    ```sql
+    BEGIN;
+    SET LOCAL min_parallel_table_scan_size = 1;
+    SET LOCAL parallel_setup_cost = 1;
+    SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+    COMMIT;
+    ```
+
+    Or store vectors inline to fix the cost estimate permanently:
+
+    ```sql
+    ALTER TABLE items ALTER COLUMN embedding SET STORAGE PLAIN;
+    ```
+  </Accordion>
+
+  <Accordion title="Why are there fewer results after adding an HNSW index?">
+    Results are capped by `hnsw.ef_search` (default: 40). With filters, even fewer rows may match after the index scan.
+
+    Increase `ef_search` to return more candidates:
+
+    ```sql
+    SET hnsw.ef_search = 200;
+    ```
+
+    Or enable iterative index scans to automatically expand the search until enough results are found:
+
+    ```sql
+    SET hnsw.iterative_scan = strict_order;
+    ```
+
+    Also note: `NULL` vectors are never indexed. Zero vectors are not indexed for cosine distance.
+
+    See [Iterative Index Scans](/querying/iterative-scans) for more detail.
+  </Accordion>
+
+  <Accordion title="Why are there fewer results after adding an IVFFlat index?">
+    The most common cause is creating the index before the table had enough data. IVFFlat requires a k-means training step, and too little data leads to poor list assignments.
+
+    Drop and recreate the index after loading more data:
+
+    ```sql
+    DROP INDEX index_name;
+    -- load more data, then:
+    CREATE INDEX ON items USING ivfflat (embedding vector_l2_ops) WITH (lists = 100);
+    ```
+
+    You can also increase `ivfflat.probes` to search more lists, or enable iterative scans:
+
+    ```sql
+    SET ivfflat.iterative_scan = relaxed_order;
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Installation issues — Linux and Mac
+
+<AccordionGroup>
+  <Accordion title="Multiple Postgres installations (wrong pg_config)">
+    Specify the path to the correct `pg_config` before building:
+
+    ```bash
+    export PG_CONFIG=/Library/PostgreSQL/18/bin/pg_config
+    make clean && make && sudo --preserve-env=PG_CONFIG make install
+    ```
+
+    Common paths on Mac:
+    - EDB installer: `/Library/PostgreSQL/18/bin/pg_config`
+    - Homebrew (arm64): `/opt/homebrew/opt/postgresql@18/bin/pg_config`
+    - Homebrew (x86-64): `/usr/local/opt/postgresql@18/bin/pg_config`
+  </Accordion>
+
+  <Accordion title="fatal error: postgres.h: No such file or directory">
+    Postgres development headers are not installed. Install them:
+
+    ```bash
+    # Ubuntu/Debian
+    sudo apt install postgresql-server-dev-18
+
+    # Replace 18 with your Postgres server version
+    ```
+  </Accordion>
+
+  <Accordion title="warning: no such sysroot directory (Mac)">
+    Your Postgres installation references a sysroot path that no longer exists. Verify with:
+
+    ```bash
+    pg_config --cppflags
+    ```
+
+    Reinstall Postgres to fix this.
+  </Accordion>
+
+  <Accordion title="Illegal instruction errors at runtime">
+    By default, pgvector compiles with `-march=native` on some platforms. The resulting binary may fail on machines with a different CPU.
+
+    Compile for portability:
+
+    ```bash
+    make OPTFLAGS=""
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Installation issues — Windows
+
+<AccordionGroup>
+  <Accordion title="Cannot open include file: 'postgres.h'">
+    The `PGROOT` environment variable is not set correctly. Set it to your Postgres installation path:
+
+    ```cmd
+    set "PGROOT=C:\Program Files\PostgreSQL\18"
+    ```
+  </Accordion>
+
+  <Accordion title="error C2196: case value '4' already used">
+    You are using the wrong command prompt. Use **x64 Native Tools Command Prompt for VS [version]**, then clean and rebuild:
+
+    ```cmd
+    nmake /F Makefile.win clean
+    nmake /F Makefile.win
+    nmake /F Makefile.win install
+    ```
+  </Accordion>
+
+  <Accordion title="unresolved external symbol float_to_shortest_decimal_bufn">
+    This is a known issue with Postgres 17.0–17.2. Upgrade to Postgres 17.3 or later.
+  </Accordion>
+
+  <Accordion title="Access is denied during install">
+    Re-run the installation commands as administrator (right-click → "Run as administrator" on the command prompt).
+  </Accordion>
+</AccordionGroup>

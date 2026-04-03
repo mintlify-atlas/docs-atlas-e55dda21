@@ -1,0 +1,120 @@
+{
+  "projectType": "data-platform",
+  "projectName": "pgvector",
+  "projectDescription": "Open-source PostgreSQL extension that adds vector similarity search with support for exact and approximate nearest neighbor search using HNSW and IVFFlat indexes.",
+  "theme": "luma",
+  "primaryColor": "#949494",
+  "lightColor": "#3c3c3c",
+  "darkColor": "#cccccc",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Vector Types",
+            "pages": [
+              "vector-types/vector",
+              "vector-types/halfvec",
+              "vector-types/binary",
+              "vector-types/sparsevec"
+            ]
+          },
+          {
+            "group": "Indexing",
+            "pages": [
+              "indexing/overview",
+              "indexing/hnsw",
+              "indexing/ivfflat",
+              "indexing/filtering"
+            ]
+          },
+          {
+            "group": "Querying",
+            "pages": [
+              "querying/distance-functions",
+              "querying/hybrid-search",
+              "querying/iterative-scans"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/performance",
+              "operations/monitoring",
+              "operations/scaling",
+              "operations/upgrading",
+              "operations/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "SQL Reference",
+            "pages": [
+              "reference/operators",
+              "reference/functions",
+              "reference/aggregates",
+              "reference/index-options"
+            ]
+          },
+          {
+            "group": "Language Clients",
+            "pages": [
+              "clients/overview"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Exact and approximate nearest neighbor search",
+    "HNSW index for high-performance ANN search",
+    "IVFFlat index for memory-efficient ANN search",
+    "Support for vector, halfvec, bit, and sparsevec types",
+    "Six distance functions: L2, inner product, cosine, L1, Hamming, Jaccard",
+    "Iterative index scans for filtered queries",
+    "ACID compliance and full Postgres feature compatibility",
+    "Binary quantization for ultra-high-dimensional vectors",
+    "Hybrid search with Postgres full-text search",
+    "Multi-language support via any Postgres client"
+  ],
+  "publicApiSurface": [
+    "CREATE EXTENSION vector",
+    "vector type (up to 16,000 dimensions)",
+    "halfvec type (half-precision, up to 16,000 dimensions)",
+    "sparsevec type (sparse, up to 16,000 non-zero elements)",
+    "bit type (binary vectors, up to 64,000 dimensions)",
+    "<-> L2 distance operator",
+    "<#> negative inner product operator",
+    "<=> cosine distance operator",
+    "<+> L1 distance operator",
+    "<~> Hamming distance operator",
+    "<%> Jaccard distance operator",
+    "CREATE INDEX USING hnsw",
+    "CREATE INDEX USING ivfflat",
+    "binary_quantize(vector) → bit",
+    "l2_normalize(vector) → vector",
+    "subvector(vector, integer, integer) → vector",
+    "cosine_distance(vector, vector) → double precision",
+    "inner_product(vector, vector) → double precision",
+    "l2_distance(vector, vector) → double precision",
+    "avg(vector) → vector aggregate",
+    "sum(vector) → vector aggregate",
+    "hnsw.ef_search GUC parameter",
+    "hnsw.iterative_scan GUC parameter",
+    "ivfflat.probes GUC parameter"
+  ]
+}

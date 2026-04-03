@@ -1,0 +1,181 @@
+---
+title: Operators
+description: Complete reference for all pgvector SQL operators across vector, halfvec, bit, and sparsevec types.
+---
+
+pgvector defines distance operators used in `ORDER BY` clauses for nearest-neighbor search, as well as arithmetic and concatenation operators for vector manipulation.
+
+## Vector operators
+
+Applies to the `vector` type. Each `vector` stores single-precision floating-point elements and supports up to 16,000 dimensions.
+
+| Operator | Description | Added |
+|----------|-------------|-------|
+| `+` | element-wise addition | |
+| `-` | element-wise subtraction | |
+| `*` | element-wise multiplication | 0.5.0 |
+| `\|\|` | concatenate | 0.7.0 |
+| `<->` | Euclidean distance | |
+| `<#>` | negative inner product | |
+| `<=>` | cosine distance | |
+| `<+>` | taxicab distance | 0.7.0 |
+
+<Note>
+`<#>` returns the **negative** inner product because Postgres only supports `ASC` order index scans on operators. To obtain the true inner product, multiply the result by `-1`:
+
+```sql
+SELECT (embedding <#> '[3,1,2]') * -1 AS inner_product FROM items;
+```
+</Note>
+
+<Tip>
+To compute cosine similarity (instead of cosine distance), use `1 - cosine_distance`:
+
+```sql
+SELECT 1 - (embedding <=> '[3,1,2]') AS cosine_similarity FROM items;
+```
+</Tip>
+
+### Vector index operator classes
+
+Use these operator classes when creating HNSW or IVFFlat indexes on `vector` columns:
+
+| Operator class | Distance function | Operator |
+|----------------|-------------------|----------|
+| `vector_l2_ops` | L2 / Euclidean | `<->` |
+| `vector_ip_ops` | Inner product | `<#>` |
+| `vector_cosine_ops` | Cosine | `<=>` |
+| `vector_l1_ops` | L1 / Taxicab | `<+>` |
+
+<Note>
+`vector_l1_ops` is only available for HNSW, not IVFFlat.
+</Note>
+
+```sql
+-- L2 distance index
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops);
+
+-- Inner product index
+CREATE INDEX ON items USING hnsw (embedding vector_ip_ops);
+
+-- Cosine distance index
+CREATE INDEX ON items USING hnsw (embedding vector_cosine_ops);
+
+-- L1 distance index (HNSW only)
+CREATE INDEX ON items USING hnsw (embedding vector_l1_ops);
+```
+
+---
+
+## Halfvec operators
+
+Applies to the `halfvec` type (added in **0.7.0**). Each `halfvec` stores half-precision floating-point elements and supports up to 16,000 dimensions.
+
+| Operator | Description | Added |
+|----------|-------------|-------|
+| `+` | element-wise addition | 0.7.0 |
+| `-` | element-wise subtraction | 0.7.0 |
+| `*` | element-wise multiplication | 0.7.0 |
+| `\|\|` | concatenate | 0.7.0 |
+| `<->` | Euclidean distance | 0.7.0 |
+| `<#>` | negative inner product | 0.7.0 |
+| `<=>` | cosine distance | 0.7.0 |
+| `<+>` | taxicab distance | 0.7.0 |
+
+### Halfvec index operator classes
+
+| Operator class | Distance function | Operator |
+|----------------|-------------------|----------|
+| `halfvec_l2_ops` | L2 / Euclidean | `<->` |
+| `halfvec_ip_ops` | Inner product | `<#>` |
+| `halfvec_cosine_ops` | Cosine | `<=>` |
+| `halfvec_l1_ops` | L1 / Taxicab | `<+>` |
+
+<Note>
+`halfvec_l1_ops` is only available for HNSW, not IVFFlat.
+</Note>
+
+```sql
+-- Index full vectors at half precision for a smaller index footprint
+CREATE INDEX ON items USING hnsw ((embedding::halfvec(3)) halfvec_l2_ops);
+
+-- Query using the same cast
+SELECT * FROM items ORDER BY embedding::halfvec(3) <-> '[1,2,3]' LIMIT 5;
+```
+
+---
+
+## Bit operators
+
+Applies to the `bit` type (binary vectors, added in **0.7.0**). Each `bit` vector supports up to 64,000 dimensions.
+
+| Operator | Description | Added |
+|----------|-------------|-------|
+| `<~>` | Hamming distance | 0.7.0 |
+| `<%>` | Jaccard distance | 0.7.0 |
+
+### Bit index operator classes
+
+| Operator class | Distance function | Operator |
+|----------------|-------------------|----------|
+| `bit_hamming_ops` | Hamming | `<~>` |
+| `bit_jaccard_ops` | Jaccard | `<%>` |
+
+<Note>
+`bit_jaccard_ops` is only available for HNSW. `bit_hamming_ops` is available for both HNSW and IVFFlat.
+</Note>
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding bit(3));
+INSERT INTO items (embedding) VALUES ('000'), ('111');
+
+-- Nearest neighbors by Hamming distance
+SELECT * FROM items ORDER BY embedding <~> '101' LIMIT 5;
+
+-- Index for Hamming distance
+CREATE INDEX ON items USING hnsw (embedding bit_hamming_ops);
+
+-- Index for Jaccard distance (HNSW only)
+CREATE INDEX ON items USING hnsw (embedding bit_jaccard_ops);
+```
+
+---
+
+## Sparsevec operators
+
+Applies to the `sparsevec` type (added in **0.7.0**). Each `sparsevec` supports up to 16,000 non-zero elements.
+
+| Operator | Description | Added |
+|----------|-------------|-------|
+| `<->` | Euclidean distance | 0.7.0 |
+| `<#>` | negative inner product | 0.7.0 |
+| `<=>` | cosine distance | 0.7.0 |
+| `<+>` | taxicab distance | 0.7.0 |
+
+<Note>
+The same `<#>` sign convention applies: it returns the negative inner product. Multiply by `-1` to get the true value.
+</Note>
+
+### Sparsevec index operator classes
+
+Sparsevec indexes are only supported with HNSW.
+
+| Operator class | Distance function | Operator |
+|----------------|-------------------|----------|
+| `sparsevec_l2_ops` | L2 / Euclidean | `<->` |
+| `sparsevec_ip_ops` | Inner product | `<#>` |
+| `sparsevec_cosine_ops` | Cosine | `<=>` |
+| `sparsevec_l1_ops` | L1 / Taxicab | `<+>` |
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding sparsevec(5));
+INSERT INTO items (embedding) VALUES ('{1:1,3:2,5:3}/5'), ('{1:4,3:5,5:6}/5');
+
+-- Nearest neighbors by L2 distance
+SELECT * FROM items ORDER BY embedding <-> '{1:3,3:1,5:2}/5' LIMIT 5;
+
+-- HNSW index for L2 distance
+CREATE INDEX ON items USING hnsw (embedding sparsevec_l2_ops);
+```
+
+The sparse vector literal format is `{index:value,...}/dimensions`. Indices start at 1, matching SQL array convention.

@@ -1,0 +1,159 @@
+---
+title: 'Iterative index scans'
+description: 'Automatically scan more of an approximate index when filtering reduces results below the requested limit. Available for HNSW and IVFFlat since pgvector 0.8.0.'
+---
+
+<Note>
+Iterative index scans require pgvector 0.8.0 or later.
+</Note>
+
+## The problem
+
+Approximate indexes (HNSW and IVFFlat) apply `WHERE` clause filters **after** the index scan, not during it. This means the index returns a fixed candidate set, and rows that don't satisfy the filter are discarded.
+
+With a tight filter, you can end up with far fewer results than your `LIMIT` requests:
+
+```sql
+-- With hnsw.ef_search = 40 and a filter matching 10% of rows,
+-- only ~4 rows are returned on average even with LIMIT 5.
+SELECT * FROM items WHERE category_id = 123 ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+```
+
+One workaround is to increase `hnsw.ef_search` manually, but this requires guessing the right value for each query's selectivity.
+
+## What iterative scans do
+
+When iterative scanning is enabled, pgvector automatically extends the index scan in successive passes until:
+
+- enough results are found to satisfy the `LIMIT`, or
+- a configured stopping condition is reached (`hnsw.max_scan_tuples` or `ivfflat.max_probes`)
+
+This removes the need to manually tune `ef_search` for filtered queries.
+
+## Ordering modes
+
+Iterative scans support two ordering modes with different recall and performance characteristics.
+
+### Strict order
+
+Results are returned in exact distance order. Use this when you need deterministic, correctly ordered results.
+
+```sql
+SET hnsw.iterative_scan = strict_order;
+```
+
+### Relaxed order
+
+Results may be slightly out of distance order, but recall is higher. Relaxed order works for both HNSW and IVFFlat.
+
+<Tabs>
+  <Tab title="HNSW">
+    ```sql
+    SET hnsw.iterative_scan = relaxed_order;
+    ```
+  </Tab>
+  <Tab title="IVFFlat">
+    ```sql
+    SET ivfflat.iterative_scan = relaxed_order;
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+Use `SET LOCAL` inside a transaction to apply iterative scan settings to a single query without affecting other sessions.
+
+```sql
+BEGIN;
+SET LOCAL hnsw.iterative_scan = relaxed_order;
+SELECT * FROM items WHERE category_id = 123 ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
+</Tip>
+
+## Getting strict ordering from relaxed results
+
+If you want relaxed-order recall with strict-order output, use a materialized CTE. Postgres materializes the inner query first (using the index with relaxed ordering), then sorts the results precisely.
+
+```sql
+WITH relaxed_results AS MATERIALIZED (
+    SELECT id, embedding <-> '[1,2,3]' AS distance
+    FROM items
+    WHERE category_id = 123
+    ORDER BY distance
+    LIMIT 5
+)
+SELECT * FROM relaxed_results ORDER BY distance + 0;
+```
+
+<Note>
+The `+ 0` in the outer `ORDER BY` is required for Postgres 17+. Without it, the planner may eliminate the re-sort step, losing strict ordering.
+</Note>
+
+## Filtering by distance
+
+For queries that filter results by distance value, place the distance filter **outside** the materialized CTE. This ensures the iterative scan runs first to find candidates, then the filter is applied to the materialized results.
+
+```sql
+WITH nearest_results AS MATERIALIZED (
+    SELECT id, embedding <-> '[1,2,3]' AS distance
+    FROM items
+    ORDER BY distance
+    LIMIT 5
+)
+SELECT * FROM nearest_results WHERE distance < 5 ORDER BY distance;
+```
+
+<Warning>
+Place any other `WHERE` filters (e.g., `category_id = 123`) **inside** the CTE, not outside. Only the distance threshold filter should be outside.
+</Warning>
+
+## Stopping conditions
+
+Because scanning a large portion of an approximate index is expensive, each index type has parameters to limit how far the scan extends.
+
+### HNSW
+
+<AccordionGroup>
+  <Accordion title="hnsw.max_scan_tuples">
+    Maximum number of tuples to visit during iterative scanning. Default: `20000`.
+
+    ```sql
+    SET hnsw.max_scan_tuples = 20000;
+    ```
+
+    This limit is approximate and does not apply to the initial scan pass.
+  </Accordion>
+  <Accordion title="hnsw.scan_mem_multiplier">
+    Maximum memory to use for the scan, expressed as a multiple of `work_mem`. Default: `1`.
+
+    ```sql
+    SET hnsw.scan_mem_multiplier = 2;
+    ```
+
+    If increasing `hnsw.max_scan_tuples` does not improve recall, try increasing this setting — the scan may be stopping due to memory limits before reaching the tuple limit.
+  </Accordion>
+</AccordionGroup>
+
+### IVFFlat
+
+<AccordionGroup>
+  <Accordion title="ivfflat.max_probes">
+    Maximum number of lists (probes) to scan during iterative scanning.
+
+    ```sql
+    SET ivfflat.max_probes = 100;
+    ```
+
+    If this value is lower than `ivfflat.probes`, `ivfflat.probes` is used instead. Set `ivfflat.max_probes` higher than `ivfflat.probes` to allow iterative scans to extend beyond the default probe count.
+  </Accordion>
+</AccordionGroup>
+
+## Comparison: filtering strategies
+
+| Strategy | Pros | Cons |
+|----------|------|------|
+| Index on filter column | Fast, exact results for selective filters | May not help for broad filters |
+| Increase `ef_search` / `probes` | Simple to configure | Must be tuned per-query; always scans more even when not needed |
+| Iterative scans | Adaptive; automatically scans more only when needed | Scanning stops at limits; relaxed order may reorder results |
+| Partial index | Optimal for a fixed filter value | Requires a separate index per value |
+| Partitioning | Scales well for many distinct filter values | More complex schema management |

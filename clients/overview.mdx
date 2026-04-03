@@ -1,0 +1,88 @@
+---
+title: 'Language clients overview'
+description: 'pgvector works with any language that has a Postgres client. Browse official client libraries for popular and niche languages alike.'
+---
+
+pgvector is a Postgres extension, so it works with **any language that has a Postgres client**. The libraries listed here add convenience types for working with vectors — you do not need them to use pgvector, but they make common operations more ergonomic.
+
+<Note>
+You can generate and store vectors in one language and query them in another. Because vectors are stored as native Postgres types, any Postgres client can read and write them regardless of the language used to insert them.
+</Note>
+
+## Popular languages
+
+<CardGroup cols={2}>
+  <Card title="Python" icon="python" href="https://github.com/pgvector/pgvector-python">
+    pgvector-python — integrates with psycopg, SQLAlchemy, Django, asyncpg, and more.
+  </Card>
+  <Card title="JavaScript / TypeScript" icon="js" href="https://github.com/pgvector/pgvector-node">
+    pgvector-node — works with node-postgres, Sequelize, Knex, Prisma, and Drizzle.
+  </Card>
+  <Card title="Go" icon="golang" href="https://github.com/pgvector/pgvector-go">
+    pgvector-go — supports pgx and database/sql.
+  </Card>
+  <Card title="Java / Kotlin / Groovy / Scala" icon="java" href="https://github.com/pgvector/pgvector-java">
+    pgvector-java — works with JDBC, Spring, Hibernate, and jOOQ.
+  </Card>
+  <Card title="Ruby" icon="gem" href="https://github.com/pgvector/pgvector-ruby">
+    pgvector-ruby — supports pg and ActiveRecord via the Neighbor gem.
+  </Card>
+  <Card title="Rust" icon="rust" href="https://github.com/pgvector/pgvector-rust">
+    pgvector-rust — works with postgres and SQLx.
+  </Card>
+  <Card title="C# / F# / Visual Basic" icon="microsoft" href="https://github.com/pgvector/pgvector-dotnet">
+    pgvector-dotnet — supports Npgsql and Entity Framework Core.
+  </Card>
+</CardGroup>
+
+## All supported languages
+
+The table below lists every language with an official pgvector client library.
+
+| Language | Library |
+| --- | --- |
+| Ada | [pgvector-ada](https://github.com/pgvector/pgvector-ada) |
+| Algol | [pgvector-algol](https://github.com/pgvector/pgvector-algol) |
+| C | [pgvector-c](https://github.com/pgvector/pgvector-c) |
+| C++ | [pgvector-cpp](https://github.com/pgvector/pgvector-cpp) |
+| C#, F#, Visual Basic | [pgvector-dotnet](https://github.com/pgvector/pgvector-dotnet) |
+| COBOL | [pgvector-cobol](https://github.com/pgvector/pgvector-cobol) |
+| Crystal | [pgvector-crystal](https://github.com/pgvector/pgvector-crystal) |
+| D | [pgvector-d](https://github.com/pgvector/pgvector-d) |
+| Dart | [pgvector-dart](https://github.com/pgvector/pgvector-dart) |
+| Elixir | [pgvector-elixir](https://github.com/pgvector/pgvector-elixir) |
+| Erlang | [pgvector-erlang](https://github.com/pgvector/pgvector-erlang) |
+| Fortran | [pgvector-fortran](https://github.com/pgvector/pgvector-fortran) |
+| Gleam | [pgvector-gleam](https://github.com/pgvector/pgvector-gleam) |
+| Go | [pgvector-go](https://github.com/pgvector/pgvector-go) |
+| Haskell | [pgvector-haskell](https://github.com/pgvector/pgvector-haskell) |
+| Java, Kotlin, Groovy, Scala | [pgvector-java](https://github.com/pgvector/pgvector-java) |
+| JavaScript, TypeScript | [pgvector-node](https://github.com/pgvector/pgvector-node) |
+| Julia | [Pgvector.jl](https://github.com/pgvector/Pgvector.jl) |
+| Lisp | [pgvector-lisp](https://github.com/pgvector/pgvector-lisp) |
+| Lua | [pgvector-lua](https://github.com/pgvector/pgvector-lua) |
+| Nim | [pgvector-nim](https://github.com/pgvector/pgvector-nim) |
+| OCaml | [pgvector-ocaml](https://github.com/pgvector/pgvector-ocaml) |
+| Pascal | [pgvector-pascal](https://github.com/pgvector/pgvector-pascal) |
+| Perl | [pgvector-perl](https://github.com/pgvector/pgvector-perl) |
+| PHP | [pgvector-php](https://github.com/pgvector/pgvector-php) |
+| Prolog | [pgvector-prolog](https://github.com/pgvector/pgvector-prolog) |
+| Python | [pgvector-python](https://github.com/pgvector/pgvector-python) |
+| R | [pgvector-r](https://github.com/pgvector/pgvector-r) |
+| Racket | [pgvector-racket](https://github.com/pgvector/pgvector-racket) |
+| Raku | [pgvector-raku](https://github.com/pgvector/pgvector-raku) |
+| Ruby | [pgvector-ruby](https://github.com/pgvector/pgvector-ruby), [Neighbor](https://github.com/ankane/neighbor) |
+| Rust | [pgvector-rust](https://github.com/pgvector/pgvector-rust) |
+| Swift | [pgvector-swift](https://github.com/pgvector/pgvector-swift) |
+| Tcl | [pgvector-tcl](https://github.com/pgvector/pgvector-tcl) |
+| Zig | [pgvector-zig](https://github.com/pgvector/pgvector-zig) |
+
+## Using pgvector without a dedicated library
+
+If your language does not have a dedicated library, you can still use pgvector through any standard Postgres client. Vectors are represented as strings in the format `[1,2,3]` when passed as query parameters, and the extension handles the conversion.
+
+## CI and hosted environments
+
+<Info>
+For GitHub Actions, use the [setup-pgvector](https://github.com/pgvector/setup-pgvector) action to install pgvector in your CI pipeline. Many hosted Postgres providers also offer pgvector preinstalled — check your provider's documentation.
+</Info>

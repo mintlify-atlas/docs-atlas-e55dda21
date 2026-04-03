@@ -1,0 +1,99 @@
+---
+title: "Filtering"
+description: "Strategies for combining WHERE clause filters with approximate nearest neighbor search in pgvector."
+---
+
+Filtering with approximate nearest neighbor search requires care. Consider a query like:
+
+```sql
+SELECT * FROM items WHERE category_id = 123 ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+```
+
+With an approximate index (HNSW or IVFFlat), the filter is applied **after** the index scan, not before. The index returns its top candidates, then Postgres discards those that don't match the `WHERE` clause. If few candidates match, you may get fewer results than `LIMIT` requests — or none at all.
+
+The right strategy depends on how selective your filter is and how many distinct filter values you have.
+
+## Strategy 1: Index the filter column
+
+For filters that match a small percentage of rows, create an index on the filter column. Postgres can use this index alongside an exact nearest neighbor scan, returning fast and precise results.
+
+```sql
+CREATE INDEX ON items (category_id);
+```
+
+For multiple filter columns, use a multicolumn index:
+
+```sql
+CREATE INDEX ON items (location_id, category_id);
+```
+
+<Tip>
+  This approach works well when your filter condition is highly selective (matches a small fraction of rows). Postgres has several index types for filter columns: B-tree (default), hash, GiST, SP-GiST, GIN, and BRIN.
+</Tip>
+
+## Strategy 2: Use an approximate index and increase search width
+
+When a filter matches many rows, an approximate index can outperform an exact scan. Increase `hnsw.ef_search` or `ivfflat.probes` so the index explores more candidates before filtering:
+
+```sql
+-- For HNSW: increase ef_search so more candidates are considered
+SET hnsw.ef_search = 200;
+
+-- For IVFFlat: increase probes
+SET ivfflat.probes = 20;
+```
+
+For example, with HNSW and the default `hnsw.ef_search = 40`, a filter matching 10% of rows will match roughly 4 candidates on average. Increasing `ef_search` directly increases how many filtered results are available.
+
+## Strategy 3: Iterative index scans (pgvector 0.8.0+)
+
+Starting with version 0.8.0, you can enable iterative index scans. pgvector will automatically scan more of the index until enough results are found, up to a configurable limit.
+
+```sql
+-- HNSW: strict ordering (results in exact distance order)
+SET hnsw.iterative_scan = strict_order;
+
+-- HNSW or IVFFlat: relaxed ordering (better recall, results may be slightly out of order)
+SET hnsw.iterative_scan = relaxed_order;
+SET ivfflat.iterative_scan = relaxed_order;
+```
+
+See the [iterative scans](/querying/iterative-scans) page for full details and options.
+
+## Strategy 4: Partial indexes for few distinct filter values
+
+If you filter by a small number of distinct values, create a separate partial index for each value. This gives the query planner a focused index with no cross-category noise:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops) WHERE (category_id = 123);
+```
+
+At query time, Postgres automatically selects the partial index when the `WHERE` clause matches:
+
+```sql
+SELECT * FROM items WHERE category_id = 123 ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+```
+
+<Note>
+  Partial indexes are impractical for many distinct values — you would need a separate index for each. Use partitioning instead in that case.
+</Note>
+
+## Strategy 5: Partitioning for many different filter values
+
+If you filter by many different values (for example, one per tenant), partition the table by that column. Each partition gets its own index, which naturally scopes the approximate search to the matching rows:
+
+```sql
+CREATE TABLE items (embedding vector(3), category_id int) PARTITION BY LIST (category_id);
+```
+
+Queries with a `WHERE category_id = ...` predicate will scan only the relevant partition and its index.
+
+## Choosing a strategy
+
+| Situation | Recommended strategy |
+| --- | --- |
+| Filter matches a small % of rows | Index the filter column (B-tree) |
+| Filter matches a large % of rows | Approximate index + increase `ef_search` / `probes` |
+| Filter is applied dynamically and recall is critical | Iterative index scans |
+| Few distinct filter values | Partial index per value |
+| Many distinct filter values (e.g., per-tenant) | Table partitioning |

@@ -1,0 +1,117 @@
+---
+title: 'sparsevec'
+description: 'Sparse vectors for efficient storage and search of high-dimensional embeddings with many zero elements. Added in pgvector 0.7.0.'
+---
+
+The `sparsevec` type stores vectors where most elements are zero. Only non-zero elements are stored, making it efficient for sparse embedding models such as BM25 and SPLADE that produce high-dimensional vectors with few active components.
+
+<Info>
+`sparsevec` was added in pgvector **0.7.0**.
+</Info>
+
+## Storage and limits
+
+| Property | Value |
+|---|---|
+| Storage | `8 * non-zero elements + 16` bytes |
+| Element type | Single-precision float |
+| Max non-zero elements | 16,000 |
+| Max dimensions | 1,000,000,000 |
+| Allowed values | All elements must be finite |
+
+<Warning>
+Elements must be finite. `NaN`, `Infinity`, and `-Infinity` are not allowed.
+</Warning>
+
+## Literal syntax
+
+Sparse vectors use the format `{index:value,...}/dimensions`:
+
+```
+'{1:1,3:2,5:3}/5'
+```
+
+- Indices are listed as `index:value` pairs separated by commas.
+- The total number of dimensions follows the `/`.
+- **Indices start at 1**, consistent with SQL array conventions.
+- Only non-zero elements need to be listed.
+
+For example, `'{1:1,3:2,5:3}/5'` represents a 5-dimensional vector `[1, 0, 2, 0, 3]`.
+
+<Note>
+The on-disk binary format uses 0-based indices internally, but the text literal and all SQL-facing interfaces use 1-based indices.
+</Note>
+
+## Creating a table
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding sparsevec(5));
+```
+
+## Inserting sparse vectors
+
+```sql
+INSERT INTO items (embedding) VALUES ('{1:1,3:2,5:3}/5'), ('{1:4,3:5,5:6}/5');
+```
+
+## Querying
+
+Get nearest neighbors by L2 distance:
+
+```sql
+SELECT * FROM items ORDER BY embedding <-> '{1:3,3:1,5:2}/5' LIMIT 5;
+```
+
+## Indexing
+
+Create an HNSW index for L2 distance:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding sparsevec_l2_ops);
+```
+
+Create an HNSW index for cosine distance:
+
+```sql
+CREATE INDEX ON items USING hnsw (embedding sparsevec_cosine_ops);
+```
+
+### Index dimension limits
+
+| Index type | Max non-zero elements |
+|---|---|
+| HNSW | 1,000 |
+
+<Warning>
+HNSW indexes on `sparsevec` are limited to **1,000 non-zero elements** per vector (even though the type itself supports up to 16,000). For vectors with more non-zero elements, use exact search or consider dimensionality reduction.
+</Warning>
+
+## Use cases
+
+- **BM25 / SPLADE** — lexical and learned sparse retrieval models produce vectors with thousands of dimensions but only a few hundred non-zero weights per document.
+- **TF-IDF** — classical term-frequency representations are sparse over large vocabularies.
+- **One-hot and multi-hot encodings** — categorical features encoded as sparse indicator vectors.
+
+<Tip>
+Sparse vectors pair well with [hybrid search](/vector-types/vector) that combines dense `vector` similarity with full-text search. Store both a `vector` and a `sparsevec` column to support multiple retrieval strategies from a single table.
+</Tip>
+
+## Operators
+
+| Operator | Description | Added |
+|---|---|---|
+| `<->` | L2 (Euclidean) distance | 0.7.0 |
+| `<#>` | Negative inner product | 0.7.0 |
+| `<=>` | Cosine distance | 0.7.0 |
+| `<+>` | L1 (taxicab) distance | 0.7.0 |
+
+## Functions
+
+| Function | Returns | Description | Added |
+|---|---|---|---|
+| `cosine_distance(sparsevec, sparsevec)` | `double precision` | Cosine distance | 0.7.0 |
+| `inner_product(sparsevec, sparsevec)` | `double precision` | Inner product | 0.7.0 |
+| `l1_distance(sparsevec, sparsevec)` | `double precision` | L1 (taxicab) distance | 0.7.0 |
+| `l2_distance(sparsevec, sparsevec)` | `double precision` | L2 (Euclidean) distance | 0.7.0 |
+| `l2_norm(sparsevec)` | `double precision` | Euclidean norm | 0.7.0 |
+| `l2_normalize(sparsevec)` | `sparsevec` | Normalize with Euclidean norm | 0.7.0 |

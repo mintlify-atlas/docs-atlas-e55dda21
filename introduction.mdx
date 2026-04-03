@@ -1,0 +1,105 @@
+---
+title: "Introduction"
+description: "pgvector is an open-source vector similarity search extension for PostgreSQL. Store and query embeddings alongside the rest of your data."
+---
+
+## What is pgvector?
+
+pgvector adds native vector similarity search to PostgreSQL. Instead of running a separate vector database, you store your embeddings in the same Postgres instance that holds your application data — and query them with standard SQL.
+
+Version 0.8.2 supports Postgres 13 and later.
+
+## Key capabilities
+
+<CardGroup cols={2}>
+
+<Card title="Vector types" icon="layer-group" href="/vector-types/vector">
+  Four built-in types: `vector` (single-precision), `halfvec` (half-precision), `bit` (binary), and `sparsevec`. Choose the right precision and storage size for your use case.
+</Card>
+
+<Card title="Distance functions" icon="ruler" href="/querying/distance-functions">
+  L2 distance, inner product, cosine distance, L1 distance, Hamming distance, and Jaccard distance — all available as SQL operators.
+</Card>
+
+<Card title="HNSW indexing" icon="diagram-project" href="/indexing/hnsw">
+  Hierarchical Navigable Small World indexes for fast approximate nearest neighbor search with excellent speed-recall tradeoffs.
+</Card>
+
+<Card title="IVFFlat indexing" icon="table-cells" href="/indexing/ivfflat">
+  Inverted file indexes with faster build times and lower memory usage — a good choice when index creation speed matters.
+</Card>
+
+<Card title="Exact search" icon="magnifying-glass" href="/quickstart">
+  Exact nearest neighbor search is available without any index, giving you perfect recall. Add an approximate index when you need more speed.
+</Card>
+
+<Card title="Any language" icon="code" href="/clients/overview">
+  Use pgvector from any language that has a Postgres client: Python, JavaScript, Go, Ruby, Java, Rust, and many more.
+</Card>
+
+</CardGroup>
+
+## ACID compliance and Postgres compatibility
+
+pgvector is a standard Postgres extension. Everything you already rely on in Postgres works with your vector columns:
+
+- **ACID transactions** — inserts, updates, and deletes to vector columns participate in Postgres transactions
+- **Point-in-time recovery** — pgvector uses the write-ahead log (WAL), so replication and PITR work out of the box
+- **JOINs** — combine vector similarity search with relational queries in a single statement
+- **Full-text search** — pair vector search with `tsvector` for hybrid retrieval
+- **Replication** — streaming and logical replication both work unchanged
+- **Partitioning** — use table partitioning to scale beyond a single table's limits
+- **All Postgres index types** — add B-tree, GIN, or other indexes on filter columns alongside your vector index
+
+## How pgvector fits into AI/ML workflows
+
+Most AI applications need to store and retrieve vector embeddings — dense numerical representations produced by models like OpenAI's `text-embedding-3-small`, Cohere Embed, or open-source alternatives.
+
+A typical workflow looks like this:
+
+1. Generate embeddings from your text, images, or other data using an embedding model
+2. Store the embeddings in a Postgres table with a `vector` column alongside your other data
+3. Query for the nearest neighbors using a distance operator (`<->`, `<=>`, `<#>`)
+4. Optionally add an HNSW or IVFFlat index to speed up queries at scale
+
+Because pgvector lives inside Postgres, you can filter by metadata, join with related tables, and rank results — all in a single SQL query without round-trips to a separate vector store.
+
+## Supported distance functions
+
+| Operator | Distance function | Use case |
+|----------|-------------------|----------|
+| `<->` | L2 (Euclidean) distance | General-purpose, default choice |
+| `<#>` | Negative inner product | Normalized vectors (e.g., OpenAI embeddings) |
+| `<=>` | Cosine distance | Text similarity, direction matters |
+| `<+>` | L1 (taxicab) distance | Sparse or robust comparisons |
+| `<~>` | Hamming distance | Binary vectors |
+| `<%>` | Jaccard distance | Binary vectors, set similarity |
+
+<Note>
+  `<#>` returns the **negative** inner product because Postgres only supports ascending order index scans. Multiply by `-1` to get the actual inner product value.
+</Note>
+
+## Supported vector types
+
+| Type | Storage | Max dimensions | Description |
+|------|---------|---------------|-------------|
+| `vector` | `4 × dims + 8` bytes | 16,000 | Single-precision floats |
+| `halfvec` | `2 × dims + 8` bytes | 16,000 | Half-precision floats |
+| `bit` | `dims / 8 + 8` bytes | — | Binary vectors |
+| `sparsevec` | `8 × non-zero + 16` bytes | 16,000 non-zero | Sparse vectors |
+
+HNSW and IVFFlat indexes support `vector` up to 2,000 dimensions and `halfvec` up to 4,000 dimensions. Use binary quantization or half-precision indexing to index higher-dimensional models.
+
+## Get started
+
+<CardGroup cols={2}>
+
+<Card title="Installation" icon="download" href="/installation">
+  Install pgvector on Linux, Mac, Windows, or Docker. Also available via Homebrew, APT, Yum, and more.
+</Card>
+
+<Card title="Quickstart" icon="rocket" href="/quickstart">
+  Enable the extension, create a table with a vector column, insert data, and run your first similarity query.
+</Card>
+
+</CardGroup>

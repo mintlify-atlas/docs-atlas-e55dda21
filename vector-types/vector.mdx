@@ -1,0 +1,169 @@
+---
+title: 'vector'
+description: 'Single-precision floating-point vectors for similarity search in PostgreSQL.'
+---
+
+The `vector` type stores single-precision floating-point vectors. It is the primary type for embedding-based similarity search with pgvector.
+
+## Storage and limits
+
+| Property | Value |
+|---|---|
+| Storage | `4 * dimensions + 8` bytes |
+| Element type | Single-precision float (like Postgres `real`) |
+| Max dimensions | 16,000 |
+| Allowed values | All elements must be finite |
+
+<Warning>
+Elements must be finite. `NaN`, `Infinity`, and `-Infinity` are not allowed.
+</Warning>
+
+## Literal syntax
+
+Vectors are written as comma-separated values inside square brackets:
+
+```sql
+'[1,2,3]'
+```
+
+## Creating a table
+
+Create a table with a fixed-dimension vector column:
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding vector(3));
+```
+
+Add a vector column to an existing table:
+
+```sql
+ALTER TABLE items ADD COLUMN embedding vector(3);
+```
+
+### Storing vectors without fixed dimensions
+
+To store vectors of varying dimensions in the same column, omit the dimension parameter:
+
+```sql
+CREATE TABLE embeddings (
+    model_id bigint,
+    item_id  bigint,
+    embedding vector,
+    PRIMARY KEY (model_id, item_id)
+);
+```
+
+<Note>
+You can only create indexes on rows with the same number of dimensions. Use [expression and partial indexing](https://www.postgresql.org/docs/current/indexes-expressional.html) to index a specific dimension within such a column.
+
+```sql
+CREATE INDEX ON embeddings USING hnsw ((embedding::vector(3)) vector_l2_ops)
+    WHERE (model_id = 123);
+```
+</Note>
+
+## Storing higher precision
+
+If you need more precision than single-precision float provides, use `double precision[]` or `numeric[]`:
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding double precision[]);
+
+-- use {} instead of [] for Postgres arrays
+INSERT INTO items (embedding) VALUES ('{1,2,3}'), ('{4,5,6}');
+```
+
+Optionally enforce dimension correctness with a check constraint:
+
+```sql
+ALTER TABLE items ADD CHECK (vector_dims(embedding::vector) = 3);
+```
+
+Index and query at lower precision using expression indexing:
+
+```sql
+CREATE INDEX ON items USING hnsw ((embedding::vector(3)) vector_l2_ops);
+
+SELECT * FROM items ORDER BY embedding::vector(3) <-> '[3,1,2]' LIMIT 5;
+```
+
+## DML examples
+
+### Insert
+
+```sql
+INSERT INTO items (embedding) VALUES ('[1,2,3]'), ('[4,5,6]');
+```
+
+### Update
+
+```sql
+UPDATE items SET embedding = '[1,2,3]' WHERE id = 1;
+```
+
+### Delete
+
+```sql
+DELETE FROM items WHERE id = 1;
+```
+
+### Upsert
+
+```sql
+INSERT INTO items (id, embedding) VALUES (1, '[1,2,3]'), (2, '[4,5,6]')
+    ON CONFLICT (id) DO UPDATE SET embedding = EXCLUDED.embedding;
+```
+
+## Bulk loading with COPY
+
+Use `COPY` for efficient bulk loading:
+
+```sql
+COPY items (embedding) FROM STDIN WITH (FORMAT BINARY);
+```
+
+<Tip>
+Add indexes after loading initial data for best performance. Building an index on a fully-populated table is faster than incrementally updating it during ingestion.
+</Tip>
+
+## Operators
+
+| Operator | Description | Added |
+|---|---|---|
+| `+` | Element-wise addition | |
+| `-` | Element-wise subtraction | |
+| `*` | Element-wise multiplication | 0.5.0 |
+| `\|\|` | Concatenate | 0.7.0 |
+| `<->` | L2 (Euclidean) distance | |
+| `<#>` | Negative inner product | |
+| `<=>` | Cosine distance | |
+| `<+>` | L1 (taxicab) distance | 0.7.0 |
+
+<Note>
+`<#>` returns the **negative** inner product because Postgres only supports ascending-order index scans on operators. Multiply by `-1` to get the actual inner product:
+
+```sql
+SELECT (embedding <#> '[3,1,2]') * -1 AS inner_product FROM items;
+```
+</Note>
+
+## Functions
+
+| Function | Returns | Description | Added |
+|---|---|---|---|
+| `binary_quantize(vector)` | `bit` | Binary quantize | 0.7.0 |
+| `cosine_distance(vector, vector)` | `double precision` | Cosine distance | |
+| `inner_product(vector, vector)` | `double precision` | Inner product | |
+| `l1_distance(vector, vector)` | `double precision` | L1 (taxicab) distance | 0.5.0 |
+| `l2_distance(vector, vector)` | `double precision` | L2 (Euclidean) distance | |
+| `l2_normalize(vector)` | `vector` | Normalize with Euclidean norm | 0.7.0 |
+| `subvector(vector, integer, integer)` | `vector` | Extract a subvector | 0.7.0 |
+| `vector_dims(vector)` | `integer` | Number of dimensions | |
+| `vector_norm(vector)` | `double precision` | Euclidean norm | |
+
+## Aggregate functions
+
+| Function | Returns | Description | Added |
+|---|---|---|---|
+| `avg(vector)` | `vector` | Average | |
+| `sum(vector)` | `vector` | Sum | 0.5.0 |

@@ -1,0 +1,81 @@
+---
+title: "Upgrading"
+description: "Upgrade pgvector to the latest version using the same installation method you used originally."
+---
+
+## Upgrade process
+
+<Steps>
+  <Step title="Install the new version">
+    Install the latest version using the same method as your original installation. See [Installation](/installation) for all available methods.
+
+    ```bash
+    # From source
+    git clone --branch v0.8.2 https://github.com/pgvector/pgvector.git
+    cd pgvector
+    make
+    make install  # may need sudo
+    ```
+  </Step>
+  <Step title="Update each database">
+    Run this in every database where you have the extension enabled:
+
+    ```sql
+    ALTER EXTENSION vector UPDATE;
+    ```
+  </Step>
+  <Step title="Verify the version">
+    Confirm the upgrade succeeded:
+
+    ```sql
+    SELECT extversion FROM pg_extension WHERE extname = 'vector';
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  The current release is **v0.8.2**. pgvector supports Postgres 13 and later.
+</Note>
+
+## Version history
+
+### 0.8.2 (2026-02-25)
+
+- Fixed buffer overflow with parallel HNSW index builds
+- Improved `install` target on Windows
+- Fixed `Index Searches` in `EXPLAIN` output for Postgres 18
+
+### 0.8.1 (2025-09-04)
+
+- Added support for Postgres 18
+- Improved performance of `binary_quantize` function
+
+### 0.8.0 (2024-10-30)
+
+- Added iterative index scans for filtered queries
+- Added casts for arrays to `sparsevec`
+- Improved cost estimation for better index selection when filtering
+- Improved performance of HNSW index scans and inserts
+- Dropped support for Postgres 12
+
+### 0.7.0 (2024-04-29)
+
+- Added `halfvec` type (half-precision vectors)
+- Added `sparsevec` type (sparse vectors)
+- Added support for indexing `bit` type
+- Added `binary_quantize`, `hamming_distance`, `jaccard_distance`, `l2_normalize`, `subvector` functions
+- Added concatenate operator for vectors
+- Added CPU dispatching for distance functions on Linux x86-64
+
+### 0.6.0 (2024-01-29)
+
+- Added support for parallel HNSW index builds
+- Changed vector storage from `extended` to `external`
+- Reduced memory usage and WAL generation for HNSW builds
+
+### 0.5.0
+
+- Added `l1_distance` function
+- Added `sum` aggregate
+
+For the complete changelog, see the [CHANGELOG](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md) on GitHub.

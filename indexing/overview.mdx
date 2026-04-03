@@ -1,0 +1,87 @@
+---
+title: "Indexing overview"
+description: "Understand exact and approximate nearest neighbor search in pgvector, and choose between HNSW and IVFFlat indexes."
+---
+
+By default, pgvector performs **exact nearest neighbor search**, which scans every row to find the closest vectors. This guarantees perfect recall but can be slow on large tables.
+
+Adding an index enables **approximate nearest neighbor (ANN) search**, which trades a small amount of recall for significantly faster queries. Unlike most Postgres indexes, an approximate index can return different results than an unindexed query — this is expected behavior.
+
+<Note>
+  You do not need an index to use pgvector. Exact search works well for small tables or when recall must be perfect.
+</Note>
+
+## Index types
+
+pgvector provides two index types. Each has different performance characteristics:
+
+| Index | Build time | Memory usage | Query performance |
+| --- | --- | --- | --- |
+| HNSW | Slower | Higher | Better speed-recall tradeoff |
+| IVFFlat | Faster | Lower | Lower speed-recall tradeoff |
+
+<CardGroup cols={2}>
+  <Card title="HNSW" icon="diagram-project" href="/indexing/hnsw">
+    Multilayer graph index. Best query performance with higher memory and build time cost.
+  </Card>
+  <Card title="IVFFlat" icon="list" href="/indexing/ivfflat">
+    Inverted file index. Faster to build and uses less memory, with lower query performance.
+  </Card>
+</CardGroup>
+
+## Supported vector types
+
+Both HNSW and IVFFlat support indexing the following types, up to the listed limits:
+
+| Type | Maximum dimensions / elements |
+| --- | --- |
+| `vector` | 2,000 dimensions |
+| `halfvec` | 4,000 dimensions |
+| `bit` | 64,000 dimensions |
+| `sparsevec` | 1,000 non-zero elements |
+
+## Distance operators and index operator classes
+
+Each distance function has a corresponding operator class you specify when creating an index. Use the operator class that matches the distance function you query with.
+
+| Distance function | Operator | `vector` ops | `halfvec` ops | `bit` ops | `sparsevec` ops |
+| --- | --- | --- | --- | --- | --- |
+| L2 (Euclidean) | `<->` | `vector_l2_ops` | `halfvec_l2_ops` | — | `sparsevec_l2_ops` |
+| Inner product | `<#>` | `vector_ip_ops` | `halfvec_ip_ops` | — | `sparsevec_ip_ops` |
+| Cosine distance | `<=>` | `vector_cosine_ops` | `halfvec_cosine_ops` | — | `sparsevec_cosine_ops` |
+| L1 (taxicab) | `<+>` | `vector_l1_ops` | `halfvec_l1_ops` | — | — |
+| Hamming distance | `<~>` | — | — | `bit_hamming_ops` | — |
+| Jaccard distance | `<%>` | — | — | `bit_jaccard_ops` | — |
+
+<Tip>
+  Create a separate index for each distance function you intend to use. An index built with `vector_l2_ops` will not be used for cosine distance queries.
+</Tip>
+
+## When to use each index type
+
+**Choose HNSW when:**
+- Query speed and recall are the priority
+- You can afford slower index builds and higher memory usage
+- You want to create an index before loading data (no training step required)
+
+**Choose IVFFlat when:**
+- You need faster index builds or lower memory usage
+- You are working within tight resource constraints
+- You are comfortable tuning the `lists` and `probes` parameters for good recall
+
+## Approximate search results differ from exact search
+
+After adding an approximate index, query results may differ from those returned by exact (sequential) search. This is by design — the index explores only a subset of the graph or lists, not all rows.
+
+<Warning>
+  Do not add an approximate index if your application requires perfect recall. Use exact search instead, or monitor recall regularly if you switch to approximate search.
+</Warning>
+
+To compare approximate results against exact results:
+
+```sql
+BEGIN;
+SET LOCAL enable_indexscan = off; -- force exact search
+SELECT * FROM items ORDER BY embedding <-> '[3,1,2]' LIMIT 5;
+COMMIT;
+```
